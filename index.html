@@ -1,0 +1,1998 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>从插卡到吐钞 · 银行 ATM 取款全链路（内部网络交互）</title>
+<style>
+:root{
+  --bg:#eef4f1; --panel:#ffffff; --ink:#10332b; --sub:#557068; --line:#d6e4dd;
+  --teal:#0d9488; --teal-d:#0f766e; --teal-soft:#e6f4f1;
+  --amber:#d97706; --amber-soft:#fef3e2;
+  --red:#e11d48; --red-soft:#fde8ee;
+  --blue:#2563eb; --blue-soft:#e8effe;
+  --shadow:0 10px 30px rgba(16,51,43,.10);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  background:radial-gradient(1200px 500px at 80% -10%,#dcefe9 0%,var(--bg) 55%);
+  color:var(--ink); line-height:1.55;
+}
+.wrap{max-width:1280px;margin:0 auto;padding:22px 20px 60px}
+header.top{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px;margin-bottom:14px}
+header.top h1{font-size:24px;margin:0 0 6px;letter-spacing:.5px}
+header.top p{margin:0;color:var(--sub);font-size:13.5px;max-width:760px}
+.badge{display:inline-block;background:var(--teal-soft);color:var(--teal-d);border:1px solid #bfe3db;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;margin-right:6px}
+.tools{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;padding:7px 12px;font-size:13px;transition:.15s}
+button:hover{border-color:var(--teal);color:var(--teal-d);background:var(--teal-soft)}
+button.primary{background:var(--teal);border-color:var(--teal);color:#fff}
+button.primary:hover{background:var(--teal-d);color:#fff}
+/* 阶段条 */
+.phases{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 16px}
+.phases button{padding:6px 10px;font-size:12.5px;border-radius:999px;background:#fff}
+.phases button.on{background:var(--teal-d);border-color:var(--teal-d);color:#fff}
+/* 主布局 */
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start}
+@media(max-width:1040px){.grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+.topo-card{padding:14px}
+.topo-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap}
+.topo-head .t{font-weight:700;font-size:15px}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--sub);flex-wrap:wrap}
+.legend i{display:inline-block;width:22px;height:0;border-top:3px solid var(--teal);vertical-align:middle;margin-right:5px;border-radius:2px}
+.legend i.resp{border-top-color:var(--amber);border-top-style:dashed}
+.legend i.off{border-top-color:#b9cbc4;border-top-style:dashed}
+.topo{position:relative;width:100%;aspect-ratio:1000/620;background:linear-gradient(180deg,#f7fbF9,#eef5f2);border:1px solid #e0ece7;border-radius:14px;overflow:hidden;container-type:inline-size}
+.topo svg{position:absolute;inset:0;width:100%;height:100%}
+.edge{fill:none;stroke:#c3d5cd;stroke-width:2.4;stroke-linecap:round;transition:.25s}
+.edge.req.active{stroke:var(--teal);stroke-width:3.2;stroke-dasharray:9 7;animation:dash 1s linear infinite;marker-end:url(#arrTeal)}
+.edge.resp.active{stroke:var(--amber);stroke-width:3.2;stroke-dasharray:9 7;animation:dash 1s linear infinite;marker-start:url(#arrAmber)}
+.edge.off.active{stroke:#94a3b8;stroke-width:2.6;stroke-dasharray:5 6;animation:dash 1.4s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-32}}
+.node{position:absolute;display:flex;gap:7px;align-items:center;background:#fff;border:1.5px solid #d3e2db;border-radius:12px;padding:6px 9px;box-shadow:0 4px 12px rgba(16,51,43,.07);cursor:pointer;transition:transform .2s,box-shadow .2s,border-color .2s,opacity .2s;z-index:2}
+.node:hover{border-color:var(--teal)}
+.node .ico{font-size:2.5cqw;line-height:1;flex:none;align-self:center}
+.node .nm{font-size:1.8cqw;font-weight:800;color:#123c33;line-height:1.18}
+.node .sub{font-size:1.22cqw;color:var(--sub);line-height:1.25;margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.node.active{border-color:var(--teal);box-shadow:0 0 0 3px rgba(13,148,136,.16),0 10px 24px rgba(13,148,136,.20);transform:translateY(-2px)}
+.node.dim{opacity:.42}
+.node .tag{position:absolute;top:-9px;right:-7px;background:var(--teal);color:#fff;font-size:1.35cqw;font-weight:700;border-radius:999px;padding:1px 7px;white-space:nowrap}
+.node.warn.active{border-color:var(--amber);box-shadow:0 0 0 3px rgba(217,119,6,.18),0 10px 24px rgba(217,119,6,.18)}
+.node.bad.active{border-color:var(--red);box-shadow:0 0 0 3px rgba(225,29,72,.16),0 10px 24px rgba(225,29,72,.18)}
+/* 右侧 */
+.side{display:flex;flex-direction:column;gap:14px;position:sticky;top:14px}
+@media(max-width:1040px){.side{position:static}}
+.panel{padding:15px 16px}
+.panel h3{margin:0 0 8px;font-size:14px;display:flex;align-items:center;gap:8px}
+.panel h3 .no{background:var(--teal-d);color:#fff;border-radius:8px;font-size:12px;padding:2px 8px}
+.step-title{font-size:17px;font-weight:800;margin:2px 0 6px;outline:none;border-radius:6px;padding:2px 4px}
+.step-desc{font-size:13.5px;color:#335048;outline:none;border-radius:6px;padding:2px 4px}
+.step-desc:focus,.step-title:focus{background:#fff8e6;box-shadow:0 0 0 2px #f3e2b8}
+.branch{margin-top:10px;border-left:3px solid var(--amber);background:var(--amber-soft);border-radius:0 10px 10px 0;padding:9px 11px;font-size:12.8px;color:#7c4a03}
+.branch.red{border-color:var(--red);background:var(--red-soft);color:#9f1239}
+.msg-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.mti{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:#0f3d33;color:#7ef0d8;border-radius:8px;padding:3px 9px;font-weight:800;font-size:13px;letter-spacing:1px}
+.msg-name{font-size:13px;font-weight:700}
+.msg-dir{margin-left:auto;font-size:11.5px;color:var(--sub)}
+table.fields{width:100%;border-collapse:collapse;font-size:12.3px}
+table.fields td{border-bottom:1px dashed #e3ede8;padding:6px 4px;vertical-align:top}
+table.fields td.k{color:var(--teal-d);font-weight:700;white-space:nowrap;width:74px;font-family:ui-monospace,Menlo,monospace}
+table.fields td.v{font-family:ui-monospace,Menlo,monospace;color:#1f3b34;word-break:break-all}
+table.fields td.n{color:var(--sub);font-size:11.5px}
+.empty{color:#8aa39a;font-size:12.8px;padding:6px 0}
+.state-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0}
+.state{background:#f6faf8;border:1px solid #e2eee9;border-radius:10px;padding:8px 10px;min-width:0;max-width:100%}
+.state .lab{font-size:11.5px;color:var(--sub)}
+.state .val{font-size:13.5px;font-weight:700;margin-top:2px;font-family:ui-monospace,Menlo,monospace;word-break:break-all;overflow-wrap:anywhere;min-width:0}
+.state.changed{background:var(--teal-soft);border-color:#bfe3db}
+.state.changed .val{color:var(--teal-d)}
+/* 控制条 */
+.controls{margin-top:14px;padding:14px 16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.controls .grp{display:flex;gap:8px;align-items:center}
+input[type=range]{flex:1;min-width:160px;accent-color:var(--teal)}
+.counter{font-variant-numeric:tabular-nums;font-weight:700;color:var(--teal-d);font-size:13px;min-width:52px;text-align:center}
+.speed{font-size:12.5px;color:var(--sub)}
+.kbd{font-family:ui-monospace,Menlo,monospace;background:#eef3f1;border:1px solid #d4e1db;border-bottom-width:2px;border-radius:5px;padding:0 5px;font-size:11.5px}
+.hint{font-size:12px;color:var(--sub);margin-top:10px;line-height:1.7}
+/* 弹窗 */
+.modal-mask{position:fixed;inset:0;background:rgba(10,30,25,.45);display:none;align-items:center;justify-content:center;z-index:50;padding:20px}
+.modal-mask.show{display:flex}
+.modal{background:#fff;border-radius:16px;max-width:620px;width:100%;max-height:84vh;overflow:auto;padding:22px 24px;box-shadow:0 30px 80px rgba(0,0,0,.3)}
+.modal h3{margin:0 0 4px;font-size:18px}
+.modal .m-sub{color:var(--sub);font-size:13px;margin-bottom:12px}
+.modal p,.modal li{font-size:13.5px;color:#2c4a42}
+.modal ul{padding-left:20px}
+.modal .close{float:right}
+.note{font-size:12px;color:var(--sub);margin-top:18px;border-top:1px dashed var(--line);padding-top:12px}
+.foot{margin-top:18px;color:#7d948c;font-size:12px;text-align:center}
+/* 剧本切换 */
+.switch{display:inline-flex;background:#e3efe9;border:1px solid #cfe0d8;border-radius:999px;padding:3px;gap:3px;margin:2px 0 4px}
+.switch button{border:0;background:transparent;border-radius:999px;padding:7px 15px;font-size:13px;color:#416057;font-weight:600}
+.switch button:hover{background:#d6e9e1;color:var(--teal-d)}
+.switch button.on{background:var(--teal-d);color:#fff;box-shadow:0 4px 12px rgba(13,148,136,.25)}
+/* 终端命令回显 */
+.term{border:1px solid #123c33;border-radius:12px;overflow:hidden;background:#0c2b25;box-shadow:inset 0 0 0 1px rgba(255,255,255,.04)}
+.term-bar{display:flex;align-items:center;gap:6px;padding:7px 12px;background:#0a241f;color:#9fc7bb;font-size:11.5px}
+.term-bar .dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+.term-bar .r{background:#ff5f57}.term-bar .y{background:#febc2e}.term-bar .g{background:#28c840}
+.term-bar .tt{margin-left:6px;font-family:ui-monospace,Menlo,Consolas,monospace}
+.t-copy{margin-left:auto;border:1px solid #2c5a4e;background:#123c33;color:#9fe0cf;border-radius:7px;padding:3px 10px;font-size:11px;cursor:pointer;transition:.15s}
+.t-copy:hover{background:#1d5a4b;color:#fff}
+.t-copy.done{background:#0f766e;color:#fff;border-color:#0f766e}
+.term-body{margin:0;padding:11px 13px;max-height:320px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.65;color:#cfe6de;white-space:pre-wrap;word-break:break-all}
+.tl{white-space:pre-wrap}
+.t-cmd{color:#7ef0d8;font-weight:700}
+.t-cmt{color:#7fa398;font-style:italic}
+.t-ok{color:#86efac}
+.t-err{color:#fda4af}
+.t-out{color:#cfe6de}
+/* TCP 拥塞窗口曲线 */
+.cwnd-wrap{margin-top:12px;border:1px solid #e0ece7;border-radius:14px;background:linear-gradient(180deg,#f8fcfa,#eef6f3);padding:10px 14px 8px}
+.cwnd-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:2px}
+.cwnd-head .t{font-weight:800;font-size:13.5px;color:#123c33}
+.cwnd-legend{display:flex;gap:14px;font-size:11.5px;color:var(--sub);flex-wrap:wrap}
+.cwnd-legend i{display:inline-block;width:18px;height:0;border-top:3px solid var(--teal);vertical-align:middle;margin-right:5px;border-radius:2px}
+.cwnd-legend i.th{border-top-color:var(--amber);border-top-style:dashed}
+.cwnd-legend i.to{width:9px;height:9px;border:0;border-radius:50%;background:var(--red)}
+.cwnd-legend i.fr{width:9px;height:9px;border:0;border-radius:50%;background:var(--amber)}
+#cwndSvg{width:100%;height:auto;display:block}
+.cwnd-note{font-size:11.5px;color:var(--sub);margin:2px 2px 0}
+/* JVM GC 吞吐/停顿曲线与调参沙盘 */
+.gc-wrap{margin-top:12px;border:1px solid #e0ece7;border-radius:14px;background:linear-gradient(180deg,#f8fcfa,#eef6f3);padding:10px 14px 12px}
+.gc-legend i.gcbar{width:11px;height:11px;border:0;border-radius:2px;background:rgba(225,29,72,.55);vertical-align:middle;margin-right:5px}
+#gcSvg,#labSvg{width:100%;height:auto;display:block}
+.gc-note{font-size:11.5px;color:var(--sub);margin:2px 2px 0}
+.lab{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:10px;margin-top:12px}
+.lab-field{background:#fff;border:1px solid #e2eee9;border-radius:10px;padding:8px 11px}
+.lab-field label{display:block;font-size:11.5px;color:var(--sub);margin-bottom:6px}
+.lab-field select{width:100%;font:inherit;font-size:12.5px;padding:5px 7px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink)}
+.lab-field input[type=range]{width:100%;margin:2px 0}
+.lab-field .lv{font-family:ui-monospace,Menlo,monospace;font-weight:800;color:var(--teal-d);font-size:12.5px}
+.lab-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px}
+.lab-metric{background:#0f3d33;color:#dff3ec;border-radius:10px;padding:9px 11px}
+.lab-metric .k{font-size:11px;color:#9fc7bb}
+.lab-metric .v{font-size:17px;font-weight:800;font-family:ui-monospace,Menlo,monospace;margin-top:2px}
+.lab-advice{margin-top:10px;font-size:12.5px;line-height:1.6;background:var(--amber-soft);border-left:3px solid var(--amber);border-radius:0 10px 10px 0;padding:9px 12px;color:#7c4a03}
+#labParamBox{margin-top:10px;display:flex;flex-direction:column;gap:8px}
+#labParamBox .term{box-shadow:none}
+.gc-playbook{margin-top:12px;border:1px solid #d7e6df;border-radius:12px;background:#f7fbf9;overflow:hidden}
+.gc-playbook>summary{cursor:pointer;padding:11px 14px;font-weight:700;font-size:13.5px;color:var(--teal-d);list-style:none;user-select:none}
+.gc-playbook>summary::-webkit-details-marker{display:none}
+.gc-playbook[open]>summary{border-bottom:1px solid #d7e6df}
+.pb-body{padding:12px 14px 14px}
+.pb-concl{font-size:12.5px;line-height:1.7;background:#eef6f2;border:1px solid #cfe3da;border-radius:10px;padding:9px 12px;color:#275044;margin-bottom:10px}
+.pb-body h4{font-size:13px;color:#115e59;margin:14px 0 7px}
+.gc-table{width:100%;border-collapse:collapse;font-size:12px;line-height:1.55;background:#fff;border-radius:10px;overflow:hidden}
+.gc-table th,.gc-table td{border:1px solid #e2ede8;padding:7px 9px;text-align:left;vertical-align:top}
+.gc-table th{background:#e7f2ec;color:#115e59;font-weight:700;white-space:nowrap}
+.gc-table code,.pb-concl code,.pb-steps code{background:#eef3f1;border-radius:4px;padding:1px 5px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;color:#0f766e;word-break:break-all}
+.pb-steps{margin:6px 0 0;padding-left:20px;font-size:12.5px;line-height:1.8;color:#33524a}
+.pb-body .term{margin-top:8px}
+.lab-advice b{color:#92400e}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1 id="mainTitle">从插卡到吐钞 · 银行 ATM 取款全链路</h1>
+      <p id="mainSub">一张固定拓扑，逐跳追踪「插卡 → PIN 加密 → 0200 授权 → 核心记账 / 银联转接 → 出钞 → 完成确认 → 冲正与日终对账」。教学示例地址与金额，不代表真实银行实现。</p>
+    </div>
+    <div class="tools">
+      <button id="editBtn">编辑标题/说明 E</button>
+      <button id="saveBtn">保存 HTML ⌘S</button>
+      <button id="helpBtn">帮助 ?</button>
+    </div>
+  </header>
+
+  <div class="switch" id="scenarioSwitch">
+    <button data-k="withdraw" class="on">💳 取款全链路</button>
+    <button data-k="trouble">🛠️ 网络排障定位（ping / DNS / 路由 / 防火墙 / 抓包）</button>
+    <button data-k="tcp">📈 TCP 拥塞控制（慢启动 / 拥塞避免 / 快重传 / 快恢复）</button>
+    <button data-k="jvm">🧠 JVM 垃圾回收（G1 / ZGC / Shenandoah · 吞吐停顿 · 调参沙盘）</button>
+  </div>
+
+  <div class="phases" id="phases"></div>
+
+  <div class="grid">
+    <div class="card topo-card">
+      <div class="topo-head">
+        <div class="t" id="topoTitle">银行内部网络与外部转接拓扑（点击设备查看职责）</div>
+        <div class="legend" id="legend">
+          <span><i></i>请求 / 正向</span>
+          <span><i class="resp"></i>响应 / 反向</span>
+          <span><i class="off"></i>对账·旁路</span>
+        </div>
+      </div>
+      <div class="topo" id="topo">
+        <svg viewBox="0 0 1000 620" preserveAspectRatio="xMidYMid meet">
+          <defs>
+            <marker id="arrTeal" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+              <path d="M0,0 L9,4.5 L0,9 z" fill="#0d9488"></path>
+            </marker>
+            <marker id="arrAmber" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+              <path d="M0,0 L9,4.5 L0,9 z" fill="#d97706"></path>
+            </marker>
+          </defs>
+          <g id="edges"></g>
+        </svg>
+        <div id="nodes"></div>
+      </div>
+      <div class="cwnd-wrap" id="cwndWrap" style="display:none">
+        <div class="cwnd-head">
+          <div class="t">拥塞窗口 cwnd 与慢启动阈值 ssthresh 演进（单位：MSS 段）</div>
+          <div class="cwnd-legend">
+            <span><i></i>cwnd 拥塞窗口</span>
+            <span><i class="th"></i>ssthresh 阈值</span>
+            <span><i class="to"></i>超时 RTO</span>
+            <span><i class="fr"></i>3 个重复 ACK</span>
+          </div>
+        </div>
+        <svg id="cwndSvg" viewBox="0 0 960 196" preserveAspectRatio="xMidYMid meet" role="img" aria-label="cwnd 与 ssthresh 随步骤变化曲线"></svg>
+        <div class="cwnd-note">示意：经典 Reno 简化模型，按 RTT/事件推进；真实实现还受 MSS、RTT 抖动、接收窗口、SACK 与 Cubic/BBR 等影响。</div>
+      </div>
+      <div class="gc-wrap" id="gcWrap" style="display:none">
+        <div class="cwnd-head">
+          <div class="t">业务吞吐与 GC 停顿随阶段演进（相对吞吐 % / 停顿 ms）</div>
+          <div class="cwnd-legend">
+            <span><i></i>业务吞吐 TPS</span>
+            <span><i class="gcbar"></i>GC 停顿</span>
+            <span><i class="to"></i>GC 事件</span>
+          </div>
+        </div>
+        <svg id="gcSvg" viewBox="0 0 960 210" role="img" aria-label="吞吐与停顿曲线"></svg>
+        <div class="gc-note">教学示意：吞吐为相对值、停顿为典型量级，非真实压测；生产以 JFR、GC 日志、APM 与压测结果为准。</div>
+        <div class="lab">
+          <div class="lab-field">
+            <label>垃圾收集器</label>
+            <select id="labAlgo">
+              <option value="g1">G1（JDK 25 服务器默认）</option>
+              <option value="zgc">ZGC（分代，停顿 &lt;1ms）</option>
+              <option value="shen">Shenandoah（JDK 25 分代转正）</option>
+              <option value="parallel">Parallel（吞吐优先）</option>
+            </select>
+          </div>
+          <div class="lab-field">
+            <label>堆大小 -Xmx：<span class="lv" id="lvHeap">8 GB</span></label>
+            <input type="range" id="labHeap" min="2" max="32" step="1" value="8">
+          </div>
+          <div class="lab-field">
+            <label>停顿目标 MaxGCPauseMillis：<span class="lv" id="lvPause">100 ms</span></label>
+            <input type="range" id="labPause" min="10" max="300" step="10" value="100">
+          </div>
+          <div class="lab-field">
+            <label>对象分配速率：<span class="lv" id="lvAlloc">200 MB/s</span></label>
+            <input type="range" id="labAlloc" min="50" max="2000" step="50" value="200">
+          </div>
+          <div class="lab-field">
+            <label>可用 CPU 核数：<span class="lv" id="lvCores">8</span></label>
+            <input type="range" id="labCores" min="2" max="64" step="2" value="8">
+          </div>
+        </div>
+        <div class="lab-metrics">
+          <div class="lab-metric"><div class="k">单次 STW 停顿</div><div class="v" id="mPause">—</div></div>
+          <div class="lab-metric"><div class="k">GC 频率</div><div class="v" id="mFreq">—</div></div>
+          <div class="lab-metric"><div class="k">GC 开销占比</div><div class="v" id="mOver">—</div></div>
+          <div class="lab-metric"><div class="k">有效吞吐</div><div class="v" id="mTps">—</div></div>
+        </div>
+        <svg id="labSvg" viewBox="0 0 960 150" role="img" aria-label="调参模拟吞吐"></svg>
+        <div class="lab-advice" id="labAdvice"></div>
+        <div id="labParamBox"></div>
+        <details class="gc-playbook">
+          <summary>📋 YGC / FGC 事件处置手册：根因 · 业务治理 · 可调 JVM 参数（点击展开）</summary>
+          <div class="pb-body">
+            <div class="pb-concl">
+              <b>先认清边界：</b>没有任何收集器能保证“绝对 0 停顿”。G1 的 <code>MaxGCPauseMillis</code> 是<b>停顿目标而非硬保证</b>，仍有 STW；ZGC / Shenandoah 把 STW 压到亚毫秒~数毫秒且基本与堆大小无关，但会增加并发 CPU/带宽开销。要“让长停顿消失”，顺序是：<b>先看日志定位原因 → 业务侧降分配/治泄漏 → 一次只调一个参数并压测灰度 → 仍不达标再换低停顿收集器</b>。
+            </div>
+
+            <h4>一、YGC（Minor GC）：频率高、单次停顿、晋升失败</h4>
+            <table class="gc-table">
+              <thead><tr><th>日志/现象</th><th>根因</th><th>业务治理（优先）</th><th>JVM 参数与方向</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td><code>Pause Young (Allocation Failure)</code> 频繁、间隔短、单次仅几~十几 ms</td>
+                  <td>分配速率高、新生代偏小、临时对象/自动装箱/集合扩容多</td>
+                  <td>对象池与复用、避免循环内 new、集合预估容量、缓存设上限、批量与背压</td>
+                  <td><code>-XX:G1NewSizePercent</code> / <code>-XX:G1MaxNewSizePercent</code> 调大新生代；<code>-XX:SurvivorRatio</code>、<code>-XX:TargetSurvivorRatio</code>；但固定新生代可能与停顿目标冲突，需压测</td>
+                </tr>
+                <tr>
+                  <td><code>To-space Exhausted</code> / 晋升失败、Survivor 放不下</td>
+                  <td>存活对象多、晋升过快、Survivor 不足或动态年龄提前晋升</td>
+                  <td>减少长生命周期对象、缩短缓存持有时间、排查静态集合/ThreadLocal 泄漏</td>
+                  <td><code>-XX:MaxTenuringThreshold</code>（默认 15，调小可减少晋升但可能增加 YGC）；<code>-XX:TargetSurvivorRatio</code>（默认 50）；必要时增大堆/新生代</td>
+                </tr>
+                <tr>
+                  <td>YGC 单次停顿随存活集/大对象变长，P99 超标</td>
+                  <td>复制存活对象量大、Humongous 大对象、Region 不合适</td>
+                  <td>拆分超大对象/大数组、避免一次性加载大报文</td>
+                  <td><code>-XX:G1HeapRegionSize</code>（通常≈堆/2048，如 8g→4m、16g→8m）；放宽 <code>MaxGCPauseMillis</code> 或评估 ZGC/Shenandoah</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <h4>二、FGC / Full GC：按日志原因分别处置（不要盲目加堆）</h4>
+            <table class="gc-table">
+              <thead><tr><th>日志原因</th><th>根因</th><th>处理办法与参数</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td><code>Evacuation Failure</code> / 晋升失败导致 Full GC</td>
+                  <td>并发标记来不及、老年代/空闲 Region 不足、疏散失败</td>
+                  <td>提前并发标记：<code>-XX:InitiatingHeapOccupancyPercent=30~35</code>（默认 45）；调 <code>-XX:G1MixedGCLiveThresholdPercent</code>（默认 85）、<code>-XX:G1MixedGCCountTarget</code>（默认 8）；增大堆或 Region；治理大对象</td>
+                </tr>
+                <tr>
+                  <td><code>Pause Full (Metadata GC Threshold)</code></td>
+                  <td>元空间不足、类加载/卸载频繁（动态代理、热部署、多 ClassLoader）</td>
+                  <td><code>-XX:MetaspaceSize=256m</code>、<code>-XX:MaxMetaspaceSize=512m</code>（按实际类加载量）；排查类加载泄漏与重复代理</td>
+                </tr>
+                <tr>
+                  <td><code>System.gc()</code> / 显式 GC</td>
+                  <td>代码或第三方库主动触发，可能造成长 STW</td>
+                  <td><code>-XX:+ExplicitGCInvokesConcurrent</code> 让显式 GC 走并发；确无依赖时可评估 <code>-XX:+DisableExplicitGC</code>（注意 NIO 直接内存回收可能受影响）</td>
+                </tr>
+                <tr>
+                  <td>老年代持续上涨、Full GC 后不下降</td>
+                  <td>内存泄漏/无界缓存/静态集合/ThreadLocal 未清理</td>
+                  <td>先用 <code>jcmd GC.class_histogram</code>、JFR 分配采样、堆 dump + MAT 定位；治泄漏优先于加堆</td>
+                </tr>
+                <tr>
+                  <td>Humongous Allocation / 大对象</td>
+                  <td>超过半个 Region 的对象直接进老年代，碎片与回收压力大</td>
+                  <td>拆分大对象；<code>-XX:G1HeapRegionSize</code> 调大到能容纳；避免超大集合一次性入堆</td>
+                </tr>
+                <tr>
+                  <td>容器被 OOMKilled（无 Java OOM 堆栈）</td>
+                  <td>堆+元空间+直接内存+JIT/线程栈超过容器 limit</td>
+                  <td><code>-XX:MaxRAMPercentage=70~75</code>（按容器限额）、<code>-XX:MaxDirectMemorySize</code> 限制堆外；Xms=Xmx 避免动态扩缩</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <h4>三、两套可复制启动参数模板（按实际堆/核数替换）</h4>
+            <div class="term"><div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="tt">G1 低停顿模板（JDK 25 服务器默认，示例 8g / 8 核）</span><button class="t-copy" type="button" onclick="copyTerm(this)">复制全部</button></div><pre class="term-body"># 堆与容器
+-Xms8g -Xmx8g -XX:MaxRAMPercentage=75.0
+# 停顿目标（目标而非保证；过紧会增加 GC 频率与开销）
+-XX:MaxGCPauseMillis=100
+# 提前并发标记，降低疏散失败/晋升失败
+-XX:InitiatingHeapOccupancyPercent=35
+-XX:G1MixedGCLiveThresholdPercent=85
+-XX:G1MixedGCCountTarget=8
+# Region 与并发线程（8g 常用 4m；按堆/核数调整）
+-XX:G1HeapRegionSize=4m
+-XX:ParallelGCThreads=8 -XX:ConcGCThreads=2
+# 字符串去重、显式 GC 并发化
+-XX:+UseStringDeduplication
+-XX:+ExplicitGCInvokesConcurrent
+# GC 日志与 OOM 快照（生产建议）
+-Xlog:gc*:file=/var/log/gc-%t.log:time,uptime,level,tags:filecount=10,filesize=100M
+-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/data/dump/</pre></div>
+            <div class="term"><div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="tt">ZGC 亚毫秒模板（JDK 21+；JDK 23 起分代默认，JDK 25 仍需显式指定）</span><button class="t-copy" type="button" onclick="copyTerm(this)">复制全部</button></div><pre class="term-body"># ZGC：停顿与堆大小基本无关，适合大堆/低延迟；需充足 CPU 与内存带宽
+-XX:+UseZGC
+# JDK 21/22 显式开启分代；JDK 23+ 默认开启，可省略
+-XX:+ZGenerational
+-Xms8g -Xmx8g -XX:MaxRAMPercentage=75.0
+# 软堆上限：指定 -Xmx 时默认等于 Xmx；可设为 Xmx 的 75%~90%，为并发回收预留余量，分配突增时仍可临时用到 Xmx
+-XX:SoftMaxHeapSize=6g
+# 并发线程按核数设置，核数紧张时不要盲目调大
+-XX:ConcGCThreads=4
+-Xlog:gc*:file=/var/log/gc-%t.log:time,uptime,level,tags:filecount=10,filesize=100M
+-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/data/dump/
+# 注意：ZGC 不支持 G1 的 IHOP/MaxGCPauseMillis 等参数；核数不足时并发开销会明显上升</pre></div>
+            <div class="term"><div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="tt">Shenandoah 模板（OpenJDK；JDK 25 分代已转正但默认仍为单代）</span><button class="t-copy" type="button" onclick="copyTerm(this)">复制全部</button></div><pre class="term-body">-XX:+UseShenandoahGC
+# JDK 25 分代需显式指定；旧版本按发行版说明
+-XX:ShenandoahGCMode=generational
+-XX:ShenandoahGCHeuristics=adaptive
+-Xms8g -Xmx8g -XX:MaxRAMPercentage=75.0
+-Xlog:gc*:file=/var/log/gc-%t.log:time,uptime,level,tags:filecount=10,filesize=100M
+# 注意：Oracle JDK 构建不含 Shenandoah，需使用 OpenJDK/各发行版</pre></div>
+
+            <h4>四、调参顺序与验证</h4>
+            <ol class="pb-steps">
+              <li>先取证据：<code>jstat -gcutil</code>、<code>jcmd GC.heap_info</code>、GC 日志、JFR，确认是 YGC 频繁、晋升失败还是 Full GC 及具体原因。</li>
+              <li>先做业务治理（降分配、治泄漏、控缓存与大对象），再调 JVM 参数。</li>
+              <li>一次只改一个参数，在预发/压测复现，对比 P99/P999、GC 频率、停顿、吞吐、CPU 与内存。</li>
+              <li>灰度发布并保留旧参数与回滚脚本；设置停顿、FGC 频率、堆/元空间、OOMKilled、线程池队列告警。</li>
+              <li>若 G1 仍无法满足 SLA，再评估 ZGC/Shenandoah，并确认 CPU、内存带宽与 JDK 发行版支持。</li>
+            </ol>
+          </div>
+        </details>
+
+        <details class="gc-playbook">
+          <summary>🗺️ JVM 参数—环节影响矩阵：哪个环节能调、调大/调小影响谁（维护速查）</summary>
+          <div class="pb-body">
+            <div class="pb-concl">
+              <b>影响链路（参数沿这条链传导）：</b>
+              对象分配/Eden(TLAB) → Eden 满触发 YGC 复制 → 存活对象晋升 Survivor/老年代 → 老年代占用达 IHOP 触发并发标记 → Mixed GC 疏散 → 疏散/晋升失败则 Full GC(STW) → 表现为停顿、吞吐、CPU 与容器内存。
+              <b>原则：</b>先定位是哪一环的问题，再调对应参数；一次只改一个，记录基线并可回滚。默认值以 JDK 25/G1 为准，其它版本/发行版可能不同。
+            </div>
+
+            <h4>A. 堆总容量与堆外内存（对应：堆、元空间、直接内存、容器）</h4>
+            <table class="gc-table">
+              <thead><tr><th>参数</th><th>默认/典型</th><th>调整后影响的环节</th><th>副作用 / 触发信号</th></tr></thead>
+              <tbody>
+                <tr><td><code>-Xms</code> / <code>-Xmx</code></td><td>Xmx≈物理内存 1/4；容器内按 limit</td><td>↑堆：YGC/FGC 频率↓，但单次回收与可能停顿↑；↓堆：频率↑、易晋升失败/Full GC</td><td>建议 Xms=Xmx 避免动态扩缩；Xmx 过大挤压元空间/直接内存/线程栈，导致 OOMKilled</td></tr>
+                <tr><td><code>-XX:MaxRAMPercentage</code></td><td>25（容器）</td><td>↑堆占容器比例，↓留给堆外的空间</td><td>过高会被容器 OOMKilled；一般 70~75，并为元空间/直接内存/JIT/线程栈留余量</td></tr>
+                <tr><td><code>-XX:MetaspaceSize</code> / <code>-XX:MaxMetaspaceSize</code></td><td>MetaspaceSize≈21m；Max 无硬上限（受本地内存）</td><td>↑元空间：减少 Metadata GC；↓易触发 <code>Metadata GC Threshold</code></td><td>类加载泄漏/动态代理/热部署会持续涨；过大占用本地内存</td></tr>
+                <tr><td><code>-XX:MaxDirectMemorySize</code></td><td>约等于 Xmx（受容器限制）</td><td>限制 NIO/堆外直接内存；过小易 Direct buffer OOM</td><td>堆外不受 -Xmx 约束，需与容器 limit 一起核算</td></tr>
+                <tr><td><code>-XX:ReservedCodeCacheSize</code></td><td>约 240m（JDK 17+）</td><td>JIT 代码缓存；满后停止编译、性能下降</td><td>大量动态编译/脚本引擎时可上调</td></tr>
+                <tr><td><code>-Xss</code></td><td>约 1m（Linux x64）</td><td>单线程栈大小；↑可防深递归 StackOverflow，但可建线程数↓</td><td>线程数很多时过大会放大内存占用</td></tr>
+              </tbody>
+            </table>
+
+            <h4>B. 新生代 / Survivor / 晋升（对应：Eden、S0/S1、晋升）</h4>
+            <table class="gc-table">
+              <thead><tr><th>参数</th><th>默认/典型</th><th>调整后影响的环节</th><th>副作用 / 触发信号</th></tr></thead>
+              <tbody>
+                <tr><td><code>-XX:NewRatio</code></td><td>2（老:新=2:1）</td><td>↑老年代比例→新生代↓→YGC 更频繁；G1 下主要由 G1New/MaxNewSize 自适应，此参数影响减弱</td><td>G1 不建议靠它固定新生代</td></tr>
+                <tr><td><code>-XX:SurvivorRatio</code></td><td>8（Eden:S0:S1=8:1:1）</td><td>↑Eden、↓Survivor；Survivor 过小会提前晋升/晋升失败</td><td>To-space Exhausted 时优先调大 Survivor 或降低晋升</td></tr>
+                <tr><td><code>-XX:G1NewSizePercent</code></td><td>5（新生代下限）</td><td>↑下限：YGC 频率↓、单次复制量可能↑</td><td>实验参数；过大会挤压老年代与并发标记空间</td></tr>
+                <tr><td><code>-XX:G1MaxNewSizePercent</code></td><td>60（新生代上限）</td><td>↑允许更大新生代，降低 YGC 频率</td><td>受停顿目标约束，过大可能拉长单次 YGC</td></tr>
+                <tr><td><code>-XX:TargetSurvivorRatio</code></td><td>50</td><td>↑更愿意把对象留在 Survivor、减少晋升；需要更大 Survivor</td><td>过低会导致过早晋升、老年代增长加快</td></tr>
+                <tr><td><code>-XX:MaxTenuringThreshold</code></td><td>15（G1 自适应，上限 15）</td><td>↑对象更晚晋升→老年代增长慢，但 Survivor 复制压力↑；↓更早晋升→Survivor 压力小但老年代/Mixed 压力↑</td><td>晋升失败、Survivor 放不下时可下调；注意可能增加 YGC</td></tr>
+              </tbody>
+            </table>
+
+            <h4>C. 停顿目标 / Region / 预留（对应：YGC、Mixed GC 单次停顿）</h4>
+            <table class="gc-table">
+              <thead><tr><th>参数</th><th>默认/典型</th><th>调整后影响的环节</th><th>副作用 / 触发信号</th></tr></thead>
+              <tbody>
+                <tr><td><code>-XX:MaxGCPauseMillis</code></td><td>200ms</td><td>G1 据此选择回收 Region 数；↓目标→回收更频繁、CPU 开销↑、吞吐↓；↑→单次停顿可能变长</td><td>是“目标”不是硬保证；设得过小会出现频繁 GC 与 Evacuation Failure</td></tr>
+                <tr><td><code>-XX:G1HeapRegionSize</code></td><td>堆/2048 向上取 2 的幂（8g≈4m）</td><td>↑Region：大对象(Humongous)更友好、回收粒度变粗；↓：粒度细但大对象更易超半 Region</td><td>Humongous Allocation 时调大；小 Region 会增加记忆集与管理开销</td></tr>
+                <tr><td><code>-XX:G1ReservePercent</code></td><td>10</td><td>预留空闲堆作为“假天花板”，↑降低晋升/疏散失败概率</td><td>可用堆减少、GC 更频繁；调大时建议同步增大总堆</td></tr>
+              </tbody>
+            </table>
+
+            <h4>D. 并发标记 / Mixed GC / 老年代（对应：并发标记、疏散、Mixed GC）</h4>
+            <table class="gc-table">
+              <thead><tr><th>参数</th><th>默认/典型</th><th>调整后影响的环节</th><th>副作用 / 触发信号</th></tr></thead>
+              <tbody>
+                <tr><td><code>-XX:InitiatingHeapOccupancyPercent</code>（IHOP）</td><td>45（开启自适应时前几轮用 45）</td><td>↓更早开始并发标记，降低疏散失败/Full GC；↑标记更晚</td><td>过低会增加并发 CPU 开销、可能过早回收；<code>G1AdaptiveIHOP</code> 开启时会动态调整</td></tr>
+                <tr><td><code>-XX:G1MixedGCLiveThresholdPercent</code></td><td>85</td><td>老年代 Region 存活比例低于该值才纳入 Mixed；↓更积极回收老年代</td><td>过低会让 Mixed 更频繁、单次回收更多</td></tr>
+                <tr><td><code>-XX:G1MixedGCCountTarget</code></td><td>8</td><td>一次 Mixed 周期最多连续回收次数；↑回收更彻底但周期更长</td><td>过高可能累积停顿与 CPU；过低老年代残留</td></tr>
+                <tr><td><code>-XX:G1HeapWastePercent</code></td><td>5</td><td>可接受的垃圾占比；↓更积极触发 Mixed</td><td>过低增加 GC 次数</td></tr>
+                <tr><td><code>-XX:G1OldCSetRegionThresholdPercent</code></td><td>10</td><td>单次 Mixed 最多回收老年代比例；↓单次停顿更短、次数可能↑</td><td>用于控制单次 STW 时长</td></tr>
+              </tbody>
+            </table>
+
+            <h4>E. GC 线程 / CPU（对应：并发标记、并行复制、业务线程争抢）</h4>
+            <table class="gc-table">
+              <thead><tr><th>参数</th><th>默认/典型</th><th>调整后影响的环节</th><th>副作用 / 触发信号</th></tr></thead>
+              <tbody>
+                <tr><td><code>-XX:ParallelGCThreads</code></td><td>≤8 用核数；&gt;8 按 8+5/8×(n-8)</td><td>STW 并行复制/整理线程数；↑缩短单次停顿</td><td>核数少时过多线程会争抢 CPU，反而变慢</td></tr>
+                <tr><td><code>-XX:ConcGCThreads</code></td><td>ParallelGCThreads/4</td><td>并发标记/转移线程数；↑加快标记但挤占业务 CPU</td><td>容器核数少、并发开销高时应下调</td></tr>
+                <tr><td><code>-XX:ActiveProcessorCount</code></td><td>自动感知容器</td><td>显式设定可用 CPU，修正容器配额误判导致的线程过多</td><td>仅在 JVM 识别不到 cgroup 限额时使用</td></tr>
+                <tr><td><code>-XX:+UseDynamicNumberOfGCThreads</code></td><td>开启</td><td>按负载动态调整 GC 线程</td><td>一般保持默认</td></tr>
+              </tbody>
+            </table>
+
+            <h4>F. 收集器选择与低停顿（对应：整体 STW 模型）</h4>
+            <table class="gc-table">
+              <thead><tr><th>参数</th><th>默认/典型</th><th>影响的环节</th><th>副作用 / 适用信号</th></tr></thead>
+              <tbody>
+                <tr><td><code>-XX:+UseG1GC</code></td><td>JDK 25 服务器默认</td><td>分区回收、可设停顿目标，兼顾吞吐</td><td>大堆/低延迟的首选之一；仍有 STW</td></tr>
+                <tr><td><code>-XX:+UseParallelGC</code></td><td>吞吐优先</td><td>并行复制/整理，吞吐高</td><td>停顿随堆增大，在线低延迟慎用</td></tr>
+                <tr><td><code>-XX:+UseZGC</code> / <code>-XX:+ZGenerational</code></td><td>ZGC 非默认；分代 JDK23 起默认</td><td>并发标记/转移，STW 亚毫秒且与堆大小基本无关</td><td>并发 CPU/带宽开销略高；JDK21/22 需显式 <code>ZGenerational</code>，JDK25 可省略</td></tr>
+                <tr><td><code>-XX:SoftMaxHeapSize</code></td><td>指定 Xmx 时默认=Xmx</td><td>ZGC 软堆目标，为并发回收预留余量</td><td>可设为 Xmx 的 75%~90%；分配突增时仍可临时用到 Xmx</td></tr>
+                <tr><td><code>-XX:ZAllocationSpikeTolerance</code></td><td>2.0</td><td>分配突增倍数预估；↑更容忍突发</td><td>突发流量大时可上调，避免过早扩容/停顿</td></tr>
+                <tr><td><code>-XX:ZCollectionInterval</code></td><td>0（自适应，秒）</td><td>ZGC 强制回收间隔</td><td>一般不建议固定，除非有明确需求</td></tr>
+                <tr><td><code>-XX:+UseShenandoahGC</code> / <code>-XX:ShenandoahGCMode=generational</code></td><td>非默认；JDK25 分代转正但默认单代</td><td>并发压缩、低停顿</td><td>Oracle JDK 构建不含 Shenandoah，需 OpenJDK/对应发行版；分代需显式指定</td></tr>
+              </tbody>
+            </table>
+
+            <h4>G. Full GC / 显式 GC / 大对象与 OOM（对应：老年代、System.gc、异常退出）</h4>
+            <table class="gc-table">
+              <thead><tr><th>参数</th><th>默认/典型</th><th>影响的环节</th><th>副作用 / 触发信号</th></tr></thead>
+              <tbody>
+                <tr><td><code>-XX:+ExplicitGCInvokesConcurrent</code></td><td>关闭</td><td>让 <code>System.gc()</code> 走并发回收，避免长 Full STW</td><td>仅影响显式 GC；不能替代内存泄漏治理</td></tr>
+                <tr><td><code>-XX:+DisableExplicitGC</code></td><td>关闭</td><td>禁用显式 GC</td><td>可能影响 NIO 直接内存回收，需评估</td></tr>
+                <tr><td><code>-XX:+HeapDumpOnOutOfMemoryError</code> / <code>-XX:HeapDumpPath</code></td><td>关闭</td><td>OOM 时自动 dump 堆，供 MAT 分析</td><td>dump 可能触发 STW、占用磁盘，需低峰与磁盘配额</td></tr>
+                <tr><td><code>-XX:+ExitOnOutOfMemoryError</code></td><td>关闭</td><td>OOM 后立即退出，交由容器/编排重启</td><td>避免进程半死不活；需有健康检查与自动拉起</td></tr>
+              </tbody>
+            </table>
+
+            <h4>H. 可观测性（不改 GC 行为，但决定能否定位）</h4>
+            <table class="gc-table">
+              <thead><tr><th>参数/工具</th><th>作用环节</th><th>说明</th></tr></thead>
+              <tbody>
+                <tr><td><code>-Xlog:gc*:file=...</code></td><td>全部 GC</td><td>统一 GC 日志，含停顿原因、回收前后大小、Region、Evacuation Failure 等</td></tr>
+                <tr><td><code>-XX:StartFlightRecording=...</code></td><td>分配/GC/锁/线程</td><td>JFR 低开销录制，定位分配热点与停顿</td></tr>
+                <tr><td><code>-XX:NativeMemoryTracking=summary/detail</code></td><td>堆外内存</td><td>配合 <code>jcmd VM.native_memory</code> 分析元空间/直接内存/线程栈</td></tr>
+                <tr><td><code>jstat / jcmd / jstack</code></td><td>运行时</td><td>看分区使用率、GC 统计、堆信息、线程栈；dump 与线程栈需授权、低峰执行</td></tr>
+              </tbody>
+            </table>
+
+            <h4>反向速查：现象 → 优先调整</h4>
+            <table class="gc-table">
+              <thead><tr><th>现象/日志</th><th>优先方向（先业务后参数）</th></tr></thead>
+              <tbody>
+                <tr><td>YGC 频繁、间隔短</td><td>降分配速率/对象复用；<code>G1NewSizePercent/G1MaxNewSizePercent</code>、<code>SurvivorRatio</code>、<code>TargetSurvivorRatio</code></td></tr>
+                <tr><td>晋升失败 / To-space Exhausted</td><td><code>MaxTenuringThreshold↓</code>、<code>TargetSurvivorRatio↑</code>、<code>G1ReservePercent↑</code>、增大堆</td></tr>
+                <tr><td>Evacuation Failure / 疏散失败 Full GC</td><td><code>InitiatingHeapOccupancyPercent↓</code>、<code>G1MixedGCLiveThresholdPercent</code>、<code>G1ReservePercent↑</code>、<code>G1HeapRegionSize</code>、增大堆</td></tr>
+                <tr><td>Metadata GC Threshold</td><td><code>MetaspaceSize/MaxMetaspaceSize</code>，排查类加载泄漏</td></tr>
+                <tr><td>System.gc 导致 Full GC</td><td><code>ExplicitGCInvokesConcurrent</code> 或评估 <code>DisableExplicitGC</code></td></tr>
+                <tr><td>单次停顿长、P99 超标</td><td>放宽 <code>MaxGCPauseMillis</code>、调小 <code>G1OldCSetRegionThresholdPercent</code>、<code>G1HeapRegionSize</code>；仍不达标换 ZGC/Shenandoah</td></tr>
+                <tr><td>CPU 高、并发挤占业务</td><td><code>ConcGCThreads↓</code>、<code>ParallelGCThreads</code>、<code>ActiveProcessorCount</code>，或扩容</td></tr>
+                <tr><td>容器 OOMKilled</td><td><code>MaxRAMPercentage↓</code>、<code>MaxDirectMemorySize</code>、元空间/线程栈核算，Xms=Xmx</td></tr>
+                <tr><td>老年代不下降/疑似泄漏</td><td>JFR、<code>GC.class_histogram</code>、堆 dump 定位；参数不能根治泄漏</td></tr>
+              </tbody>
+            </table>
+
+            <h4>修改维护规范</h4>
+            <ol class="pb-steps">
+              <li>一次只改一个参数，记录改动前后的 GC 频率、停顿 P99/P999、吞吐、CPU、内存与回收效果。</li>
+              <li>先做业务治理（降分配、治泄漏、控缓存与大对象），再调 JVM；参数是放大器不是替代品。</li>
+              <li>Xms=Xmx、按容器限额预留堆外；生产用 <code>-Xlog:gc*</code>、JFR、OOM dump 留证。</li>
+              <li>实验参数（如 G1NewSizePercent）需在对应 JDK 版本压测验证；注意 ZGC/Shenandoah 的版本与发行版差异。</li>
+              <li>灰度发布、保留旧参数与回滚脚本，设置停顿/FGC/堆占用/OOMKilled/线程池队列告警。</li>
+            </ol>
+          </div>
+        </details>
+      </div>
+      <div class="controls">
+        <div class="grp">
+          <button id="prevBtn">← 上一步</button>
+          <button id="playBtn" class="primary">▶ 播放</button>
+          <button id="nextBtn">下一步 →</button>
+          <button id="resetBtn">重置</button>
+        </div>
+        <input type="range" id="scrub" min="0" max="28" value="0">
+        <span class="counter" id="counter">01 / 29</span>
+        <select id="speed" class="speed">
+          <option value="3200">0.5×</option>
+          <option value="2400" selected>1×</option>
+          <option value="1400">2×</option>
+        </select>
+      </div>
+      <div class="hint">
+        快捷键：<span class="kbd">←</span><span class="kbd">→</span> 步进 · <span class="kbd">空格</span> 播放/暂停 · <span class="kbd">R</span> 重播本步 · <span class="kbd">G</span> 阶段目录 · <span class="kbd">F</span> 全屏 · <span class="kbd">N</span> 讲者备注。点击任意设备可看职责与安全要点。
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="card panel">
+        <h3><span class="no" id="pPhase">阶段</span><span id="pPhaseName"></span></h3>
+        <div class="step-title" id="pTitle"></div>
+        <div class="step-desc" id="pDesc"></div>
+        <div id="pBranch"></div>
+      </div>
+
+      <div class="card panel">
+        <h3 id="msgTitle">报文 / 交互</h3>
+        <div id="pMsg"></div>
+      </div>
+
+      <div class="card panel">
+        <h3 id="stateTitle">交易状态（实时变化）</h3>
+        <div class="state-grid" id="pState"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">教学演示 · 示例卡号/金额/流水均为虚构 · 真实生产以各银行核心、银联及监管规范为准</div>
+</div>
+
+<div class="modal-mask" id="modalMask">
+  <div class="modal" id="modalBox">
+    <button class="close" id="modalClose">关闭 ✕</button>
+    <h3 id="mTitle"></h3>
+    <div class="m-sub" id="mSub"></div>
+    <div id="mBody"></div>
+  </div>
+</div>
+
+<script>
+/* ============ 拓扑节点（坐标基于 1000×620） ============ */
+const NODES=[
+ {id:'card',x:20,y:40,w:132,h:92,ico:'💳',nm:'持卡人 / 银行卡',sub:'磁条·IC 芯片·PIN',
+  info:'<ul><li><b>磁条</b>：磁道 1/2/3 数据，含 PAN、有效期、服务码等；磁道 2 常用于联机授权。</li><li><b>IC 芯片</b>：PBOC/EMV 应用，支持芯片交易与 ARQC 密文校验，安全性高于纯磁条。</li><li><b>PIN</b>：由持卡人在加密键盘输入，明文只在安全芯片内短暂存在，不进入日志、不被普通程序读取。</li></ul>'},
+ {id:'atm',x:176,y:40,w:150,h:92,ico:'🏧',nm:'ATM / CRS 终端',sub:'读卡器·EPP·出钞·主机·EJ',
+  info:'<ul><li><b>读卡器</b>：读取磁道/芯片数据；<b>EPP 加密键盘</b>：在安全模块内生成 PIN Block。</li><li><b>出钞模块</b>：点钞、验钞、配钞、计数，钞箱与废钞箱管理。</li><li><b>终端主机</b>：通常为 Windows IoT/Linux，经 XFS/设备驱动（如 CEN/XFS）调用外设；负责报文组装、超时与冲正发起。</li><li><b>电子流水 EJ</b>：记录每笔交易、设备状态与出钞结果，是日终对账的关键凭证。</li></ul>'},
+ {id:'net',x:356,y:40,w:132,h:92,ico:'🔌',nm:'接入网络',sub:'专线/VPN·防火墙·LB',
+  info:'<ul><li>ATM 多通过银行专线、MPLS、加密 VPN 或 4G/5G 接入，链路有加密与完整性保护。</li><li>防火墙、入侵检测、负载均衡与接入认证构成边界；终端与前置之间通常有双向证书/密钥认证。</li><li>每一跳都有独立超时、重试与幂等控制，避免重复扣款或重复出钞。</li></ul>'},
+ {id:'pre',x:518,y:40,w:150,h:92,ico:'🧭',nm:'ATM 综合前置',sub:'报文解析·路由·设备管理·对账',
+  info:'<ul><li>统一接入多厂商 ATM，完成 ISO 8583/XML/JSON 等报文解析、字段校验、MAC 校验与报文转换。</li><li>负责终端签到、密钥下发、交易路由、限流、日志、设备监控与日终对账。</li><li>是终端与核心/银联之间的“中介”，可屏蔽核心系统的协议差异，降低核心压力。</li></ul>'},
+ {id:'hsm',x:518,y:200,w:150,h:84,ico:'🔐',nm:'加密机 HSM',sub:'PIN 翻译·MAC·密钥管理',
+  info:'<ul><li>硬件安全模块，PIN 明文、密钥与加解密运算在其安全边界内完成，外部只能得到密文/校验结果。</li><li>完成 PIN Block 格式转换、TPK→ZPK 密钥翻译、PIN 校验（PVV/偏移）、MAC 计算与验证。</li><li>密钥体系常见 TMK/TPK（终端主密钥）、ZPK（区域/工作密钥）、DUKPT（一次一密派生）；算法从 3DES 向 SM4/AES 迁移。</li></ul>'},
+ {id:'risk',x:698,y:200,w:132,h:84,ico:'🛡️',nm:'实时风控',sub:'限额·黑名单·设备指纹',
+  info:'<ul><li>校验单笔/日累计限额、密码错误次数、黑名单、异地/异常时段、设备指纹与行为模型。</li><li>可在授权前拦截，也可触发二次验证、人工审核或交易降级。</li><li>风控结果与授权、记账解耦，避免风控系统故障直接导致账务不一致。</li></ul>'},
+ {id:'esb',x:698,y:40,w:132,h:92,ico:'🔀',nm:'服务总线 / 网关',sub:'ESB·API 网关·微服务',
+  info:'<ul><li>在前置与核心之间做协议转换、服务编排、鉴权、限流、熔断与报文留痕。</li><li>现代架构中可能是 API 网关 + 微服务，核心账务以服务接口暴露。</li><li>需保证接口幂等：同一笔交易的重试不能重复扣款。</li></ul>'},
+ {id:'core',x:858,y:40,w:122,h:92,ico:'🏦',nm:'核心业务系统',sub:'账户·余额·记账·流水',
+  info:'<ul><li>管理账户、可用余额、冻结/预授权、交易流水与会计分录，是资金正确性的最终权威。</li><li>取款常见两种模式：<b>授权即扣款</b>（单报文 0200/0210）或<b>预授权+完成</b>（先冻结、出钞后确认扣款）。</li><li>记账遵循借贷平衡，账务流水与授权码、STAN/RRN 关联，支持冲正与日终批量。</li></ul>'},
+ {id:'union',x:518,y:372,w:150,h:84,ico:'🇨🇳',nm:'银联 CUPS / 转接',sub:'BIN 路由·跨行转接·清算',
+  info:'<ul><li>银联跨行交易系统按 BIN（卡号前 6–8 位）判断本行/他行，并把请求路由到发卡行。</li><li>收单行（受理行）与发卡行之间完成授权转接、差错处理与资金清算。</li><li>跨行手续费、交换费、清算净额与对账文件在日终批量处理。</li></ul>'},
+ {id:'issuer',x:698,y:372,w:132,h:84,ico:'🏛️',nm:'发卡行核心',sub:'他行卡·PIN 校验·扣款',
+  info:'<ul><li>对他行卡完成 PIN 校验、余额/限额检查、扣款或冻结，并返回授权码与应答码。</li><li>发卡行也可能在自身 HSM 内做 PIN 翻译/验证；受理行与发卡行之间只传递 PIN Block 密文。</li><li>发卡行不可用时，部分场景支持“代授权/应急授权（stand-in）”，并在事后补对账。</li></ul>'},
+ {id:'settle',x:858,y:372,w:122,h:84,ico:'⚖️',nm:'清算 / 对账 / 差错',sub:'三方核对·长短款·调账',
+  info:'<ul><li>日终核对 ATM 电子流水、前置流水、核心账务与银联清算文件，保证“账、款、券、流水”一致。</li><li>长款（已扣款未吐钞）、短款（已吐钞未扣款）按制度挂账、核查、调账；跨行差错走银联差错流程。</li><li>现金盘点：期初现金 + 加钞 − 净出钞 = 期末应有现金，与实际清点比对。</li></ul>'},
+ {id:'monitor',x:356,y:372,w:132,h:84,ico:'📈',nm:'监控运维',sub:'设备状态·加钞·告警',
+  info:'<ul><li>监控 ATM 在线状态、钞箱余量、故障码、通信时延、密钥有效期与加钞/清机任务。</li><li>异常告警驱动运维工单、远程诊断、密钥轮换与版本升级。</li></ul>'}
+];
+
+/* 连线：fwd/resp 共用几何，按步骤方向切换箭头 */
+const EDGES=[
+ {id:'e1',d:'M152,86 L176,86'},
+ {id:'e2',d:'M326,86 L356,86'},
+ {id:'e3',d:'M488,86 L518,86'},
+ {id:'e4',d:'M668,86 L698,86'},
+ {id:'e5',d:'M830,86 L858,86'},
+ {id:'e6',d:'M593,132 L593,200'},
+ {id:'e7',d:'M648,132 L740,200'},
+ {id:'e8',d:'M518,84 L492,84 L492,414 L518,414'},
+ {id:'e9',d:'M668,414 L698,414'},
+ {id:'e10',d:'M919,132 L919,372'},
+ {id:'e11',d:'M251,132 L251,520 L919,520 L919,456'},
+ {id:'e12',d:'M422,132 L422,372'}
+];
+
+/* ============ 阶段 ============ */
+const WITHDRAW={
+ key:'withdraw',
+ title:'从插卡到吐钞 · 银行 ATM 取款全链路',
+ subtitle:'一张固定拓扑，逐跳追踪「插卡 → PIN 加密 → 0200 授权 → 核心记账 / 银联转接 → 出钞 → 完成确认 → 冲正与日终对账」。教学示例地址与金额，不代表真实银行实现。',
+ topoTitle:'银行内部网络与外部转接拓扑（点击设备查看职责）',
+ msgTitle:'报文 / 交互',
+ stateTitle:'交易状态（实时变化）',
+ legend:'<span><i></i>请求 / 正向</span><span><i class="resp"></i>响应 / 反向</span><span><i class="off"></i>对账·旁路</span>',
+ downloadName:'银行ATM取款全链路与网络排障动画.html',
+ phases:[
+ '终端与密钥','输入与请求','安全与路由','本行授权记账','跨行转接','出钞与确认','异常冲正','对账与清算'
+ ],
+ init:{
+ card:'—（尚未插卡）', account:'50,000.00', avail:'50,000.00', freeze:'0.00',
+ amount:'—', auth:'—', stann:'—', cash:'200,000.00', key:'TMK 已注入', terminal:'待机',
+ reconcile:'未开始', fee:'—'
+ },
+ stateOrder:['card','account','avail','freeze','amount','auth','stann','cash','key','terminal','reconcile','fee'],
+ stateLabels:{card:'银行卡',account:'账户余额',avail:'可用余额',freeze:'冻结金额',amount:'取款金额',auth:'授权码',stann:'终端流水',cash:'钞箱余额',key:'密钥状态',terminal:'终端状态',reconcile:'对账状态',fee:'手续费'},
+ wide:['card','account','avail','freeze','amount','auth','stann','cash','key','terminal','reconcile','fee'],
+ steps:[
+{ph:0,t:'① 开机签到与密钥交换',d:'ATM 上电后与前置建立加密通道，完成终端签到、配置下载与工作密钥协商。终端主密钥（TMK/TPK）在安全芯片内，工作密钥按一次一密或 DUKPT 派生，用于后续 PIN 加密与 MAC。',
+ nodes:['atm','net','pre'],edges:[{id:'e2',dir:'req'},{id:'e3',dir:'req'},{id:'e3',dir:'resp'}],
+ msg:{mti:'0800 / 0810',name:'网络管理（签到/密钥交换）',dir:'ATM ↔ 前置',fields:[
+  ['MTI','0800','网络管理请求；0810 为应答'],['F41','TID','终端标识'],['F42','MID','商户/机构标识'],
+  ['F53','密钥信息','密钥交换/派生参数（密文）'],['F64','MAC','报文鉴别码']]},
+ state:{terminal:'已签到',key:'ZPK/工作密钥已下发'}},
+
+{ph:0,t:'② 插卡与读卡',d:'持卡人插入银行卡，读卡器读取磁道或 IC 芯片数据。PAN、有效期、磁道数据或芯片应用数据被读出；日志中卡号必须脱敏，敏感磁道数据不得明文落盘。',
+ nodes:['card','atm'],edges:[{id:'e1',dir:'req'}],
+ msg:{mti:'本地动作',name:'读卡 / 芯片应用交互',dir:'持卡人 → ATM',fields:[
+  ['F2','PAN','6222 **** **** 1234（脱敏）'],['F35','Track2','磁道 2 数据（加密存储）'],
+  ['IC','EMV','芯片应用数据/ARQC 相关字段'],['F14','有效期','如 2812']]},
+ state:{card:'6222 **** **** 1234',terminal:'读卡成功，等待输入'}},
+
+{ph:0,t:'③ 余额查询（可选）',d:'持卡人可先查询余额。查询请求经前置、服务总线到核心，核心返回账面与可用余额；该步骤不是取款必需，但能帮助判断是否可交易。',
+ nodes:['atm','net','pre','esb','core'],edges:[{id:'e2',dir:'req'},{id:'e3',dir:'req'},{id:'e4',dir:'req'},{id:'e5',dir:'req'},{id:'e5',dir:'resp'},{id:'e4',dir:'resp'},{id:'e3',dir:'resp'}],
+ msg:{mti:'0100 / 0110',name:'余额查询请求/应答',dir:'ATM → 核心',fields:[
+  ['MTI','0100','查询请求；0110 查询应答'],['F2','PAN','卡号'],['F4','金额','0（查询）'],
+  ['F39','应答码','00 成功'],['余额','—','账面 50,000.00 / 可用 50,000.00']]},
+ state:{account:'50,000.00',avail:'50,000.00'}},
+
+{ph:1,t:'④ 输入 PIN：明文不出加密键盘',d:'持卡人输入密码，EPP 加密键盘在安全模块内把 PIN 与卡号组合成 PIN Block（ISO 9564），再用终端工作密钥加密。明文 PIN 不离开 EPP，也不会出现在报文日志中。',
+ nodes:['card','atm'],edges:[{id:'e1',dir:'req'}],
+ msg:{mti:'本地动作',name:'PIN Block 生成（ISO 9564）',dir:'EPP 安全芯片内',fields:[
+  ['PIN','••••••','明文仅存在于安全模块'],['F52','PIN Block','密文（SM4/3DES/AES）'],
+  ['格式','Format 0/1','按 ISO 9564 填充并与 PAN 关联'],['密钥','TPK/ZPK','终端工作密钥加密']]},
+ state:{key:'PIN Block 已生成',terminal:'等待输入金额'}},
+
+{ph:1,t:'⑤ 输入金额并组装取款报文',d:'持卡人选择取款金额（示例 2,000 元）。终端按 ISO 8583 组装 0200 金融请求：卡号、处理码、金额、时间、STAN、终端号、PIN Block、MAC 等，并对报文计算 MAC。',
+ nodes:['atm'],edges:[],
+ msg:{mti:'0200',name:'金融请求（取款）组装',dir:'ATM 本地',fields:[
+  ['F3','处理码','010000（取款/取现）'],['F4','金额','2000.00 CNY'],['F7','传输时间','MMDDHHMMSS'],
+  ['F11','STAN','系统跟踪审计号（如 000123）'],['F37','RRN','检索参考号'],['F41/F42','TID/MID','终端/商户标识'],
+  ['F52','PIN Block','密文'],['F64','MAC','报文鉴别码']]},
+ state:{amount:'2,000.00',stann:'000123'}},
+
+{ph:1,t:'⑥ 0200 上送：经接入网络到前置',d:'ATM 通过专线/VPN 把 0200 请求发送到 ATM 综合前置。链路有加密、完整性校验与超时控制；若网络中断，终端会按策略重试并记录，避免重复交易。',
+ nodes:['atm','net','pre'],edges:[{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+ msg:{mti:'0200',name:'金融请求上送',dir:'ATM → 前置',fields:[
+  ['目的','ATMP','综合前置'],['通道','TLS/专线','加密隧道 + 双向认证'],['超时','—','每跳独立超时/重试'],
+  ['幂等','STAN/RRN','重试时保持同一交易标识']]},
+ state:{terminal:'请求已上送，等待授权'}},
+
+{ph:2,t:'⑦ 前置解析与 MAC 校验',d:'前置解析 ISO 8583 位图与字段，校验报文格式、终端合法性、MAC 与密钥版本。校验失败直接拒绝并记录，不进入后续授权。',
+ nodes:['pre'],edges:[],
+ msg:{mti:'0200',name:'报文解析 / 完整性校验',dir:'前置内部',fields:[
+  ['位图','Bitmap','指示存在的字段'],['F64','MAC','用对应密钥验证'],['F41','TID','校验终端是否登记/启用'],
+  ['应答','—','MAC 错/终端非法 → 拒绝']]},
+ state:{terminal:'前置校验通过'}},
+
+{ph:2,t:'⑧ HSM：PIN 翻译与验证',d:'前置把 PIN Block 送往加密机。HSM 在安全边界内完成密钥翻译（如 TPK→ZPK）与 PIN 校验（PVV/偏移校验），只返回“正确/错误”等结果，明文 PIN 与密钥均不导出。',
+ nodes:['pre','hsm'],edges:[{id:'e6',dir:'req'},{id:'e6',dir:'resp'}],
+ msg:{mti:'内部指令',name:'PIN 翻译 / 校验',dir:'前置 ↔ HSM',fields:[
+  ['输入','PIN Block','密文 + 密钥标识'],['运算','Translate/Verify','密钥翻译、PVV 校验'],
+  ['输出','结果码','PIN 正确 / 错误（不返回明文）'],['安全','—','明文与密钥不出 HSM']]},
+ state:{key:'PIN 校验通过'}},
+
+{ph:2,t:'⑨ 实时风控与限额检查',d:'风控系统检查单笔/日累计限额、密码错误次数、黑名单、异地与异常时段、设备指纹等。命中规则可能拒绝、转人工或要求二次验证。',
+ nodes:['pre','risk'],edges:[{id:'e7',dir:'req'},{id:'e7',dir:'resp'}],
+ msg:{mti:'内部接口',name:'风控决策',dir:'前置 ↔ 风控',fields:[
+  ['限额','2,000 ≤ 单笔限额','通过'],['频控','—','密码错误次数/日累计'],
+  ['规则','异地/异常','示例：无异常'],['决策','APPROVE','放行 / 拒绝 / 审核']]},
+ state:{terminal:'风控通过'}},
+
+{ph:2,t:'⑩ BIN 路由：本行还是他行',d:'前置按卡号 BIN（前 6–8 位）判断：本行卡走行内核心；他行卡走银联 CUPS 转接。路由表还包含收单机构、手续费、币种与备用通道。',
+ nodes:['pre','core','union'],edges:[],
+ msg:{mti:'路由判断',name:'BIN / 收单行识别',dir:'前置内部',fields:[
+  ['BIN','6222xx','本行卡（on-us）'],['路由','行内核心','或银联跨行（off-us）'],
+  ['F32','收单机构','受理行标识'],['F100','发卡机构','跨行时填写']]},
+ state:{card:'6222 **** **** 1234（本行）'}},
+
+{ph:3,t:'⑪ 核心查询与额度/冻结',d:'请求经服务总线/网关到达核心。核心校验账户状态、可用余额与限额；若采用预授权模式，会先冻结相应金额，防止超额支取。',
+ nodes:['pre','esb','core'],edges:[{id:'e4',dir:'req'},{id:'e5',dir:'req'},{id:'e5',dir:'resp'}],
+ msg:{mti:'内部服务',name:'账户校验 / 预授权',dir:'ESB → 核心',fields:[
+  ['账户','6222****1234','正常'],['可用','50,000.00','≥ 2,000.00'],
+  ['冻结','2,000.00','预授权模式（可选）'],['幂等','STAN','防止重复冻结']]},
+ state:{freeze:'2,000.00',avail:'48,000.00'}},
+
+{ph:3,t:'⑫ 核心记账并生成授权码',d:'核心完成扣款（或确认冻结）、登记交易流水与会计分录，生成授权码。常见分录：借：活期存款 2,000；贷：自助设备占款/库存现金相关科目（具体以行内科目体系为准）。',
+ nodes:['core'],edges:[],
+ msg:{mti:'账务处理',name:'扣款 / 记账 / 授权',dir:'核心内部',fields:[
+  ['借方','活期存款','−2,000.00'],['贷方','自助设备占款/现金科目','+2,000.00'],
+  ['流水','—','核心交易流水号'],['F38','授权码','如 123456']]},
+ state:{account:'48,000.00',avail:'48,000.00',freeze:'0.00',auth:'123456'}},
+
+{ph:3,t:'⑬ 0210 授权响应原路返回',d:'核心把批准结果、授权码与应答码经网关、前置、网络返回 ATM。ATM 收到 0210（应答码 00）后才允许出钞；若为拒绝码则提示原因并结束。',
+ nodes:['core','esb','pre','net','atm'],edges:[{id:'e5',dir:'resp'},{id:'e4',dir:'resp'},{id:'e3',dir:'resp'},{id:'e2',dir:'resp'}],
+ msg:{mti:'0210',name:'金融授权应答',dir:'核心 → ATM',fields:[
+  ['F39','应答码','00 批准'],['F38','授权码','123456'],['F4','金额','2000.00'],
+  ['F37','RRN','与请求一致'],['F90','原始报文','冲正/对账时使用']]},
+ state:{terminal:'已授权，准备出钞'}},
+
+{ph:3,t:'⑭ 拒绝分支：密码错 / 余额不足 / 超限',reset:true,d:'若 PIN 错误（应答码 55）、余额不足（51）、超限额（61/65）或卡片异常（14 等），核心返回拒绝，ATM 不吐钞。连续密码错误可能触发锁定或吞卡，需按行内规则处理。',
+ nodes:['pre','atm','hsm'],edges:[{id:'e6',dir:'resp'},{id:'e3',dir:'resp'},{id:'e2',dir:'resp'}],
+ branch:{type:'red',text:'异常分支：应答码 55（PIN 错）/51（余额不足）/61、65（超限）/14（无效卡）。终端提示并计数，达到阈值锁定或吞卡；已产生的预授权需释放。'},
+ msg:{mti:'0210',name:'拒绝应答（示例）',dir:'核心 → ATM',fields:[
+  ['F39','应答码','55 PIN 不正确'],['处理','错误计数','连续 N 次锁定/吞卡'],
+  ['资金','—','未扣款；预授权释放']]},
+ state:{card:'6222 **** **** 1234（本行）',account:'50,000.00',avail:'50,000.00',freeze:'0.00',amount:'2,000.00',auth:'—',stann:'000123',fee:'—',cash:'200,000.00',key:'PIN 校验未通过',terminal:'交易拒绝（未扣款）',reconcile:'未开始'}},
+
+{ph:4,t:'⑮ 他行卡：银联 CUPS 转接',reset:true,d:'若为他行卡（off-us），前置把 0200 经银联 CUPS 转接。银联按 BIN 路由到发卡行，并记录转接流水；受理行与发卡行分别承担收单、发卡职责。',
+ nodes:['pre','union'],edges:[{id:'e8',dir:'req'}],
+ msg:{mti:'0200',name:'跨行授权请求',dir:'受理行前置 → 银联',fields:[
+  ['F2','PAN','他行卡号（脱敏）'],['F32','收单机构','本行（受理方）'],
+  ['F100','发卡机构','BIN 路由目标'],['F4','金额','2000.00'],['F49','币种','156 CNY']]},
+ state:{card:'6225 **** **** 5678（他行）',account:'50,000.00（发卡行）',avail:'50,000.00（发卡行）',freeze:'0.00',amount:'2,000.00',auth:'—',stann:'000123',fee:'—',cash:'200,000.00',key:'PIN Block 密文上送',terminal:'跨行转接中',reconcile:'未开始'}},
+
+{ph:4,t:'⑯ 发卡行校验与扣款',d:'银联把请求转发给发卡行核心。发卡行在其 HSM 内完成 PIN 校验、余额与限额检查，扣款或冻结并生成授权码，再经银联返回。',
+ nodes:['union','issuer'],edges:[{id:'e9',dir:'req'},{id:'e9',dir:'resp'}],
+ msg:{mti:'0200 / 0210',name:'发卡行授权',dir:'银联 ↔ 发卡行',fields:[
+  ['PIN','PIN Block','发卡行密钥翻译/校验'],['余额','—','校验并扣款/冻结'],
+  ['F38','授权码','发卡行生成'],['F39','应答码','00 批准']]},
+ state:{auth:'654321',fee:'跨行手续费（按规则）',account:'48,000.00（发卡行）',avail:'48,000.00（发卡行）',terminal:'发卡行校验/扣款中'}},
+
+{ph:4,t:'⑰ 跨行授权返回与清算待结算',d:'授权结果沿银联、受理行前置回到 ATM。此时资金尚未完成最终清算，发卡行与受理行之间的应收应付、手续费与交换费在日终通过银联清算文件净额结算。',
+ nodes:['issuer','union','pre','atm'],edges:[{id:'e9',dir:'resp'},{id:'e8',dir:'resp'},{id:'e3',dir:'resp'},{id:'e2',dir:'resp'}],
+ msg:{mti:'0210',name:'跨行授权应答',dir:'发卡行 → ATM',fields:[
+  ['F39','应答码','00'],['F38','授权码','654321'],['清算','—','日终净额结算'],
+  ['手续费','—','按发卡/收单/银联规则']]},
+ state:{terminal:'跨行授权成功',fee:'示例 2.00 元（以实际为准）'}},
+
+{ph:5,t:'⑱ 出钞模块点钞配钞',d:'ATM 收到授权后，出钞模块按面额配钞、验钞、计数并从钞箱取出。系统实时记录出钞张数与金额；若验钞失败或卡钞，会进入重试或异常处理。',
+ nodes:['atm'],edges:[],
+ msg:{mti:'设备动作',name:'配钞 / 验钞 / 计数',dir:'ATM 内部',fields:[
+  ['面额','100 元','20 张'],['金额','2,000.00','与授权一致'],['钞箱','200,000.00','→ 198,000.00'],
+  ['状态','—','正常/卡钞/废钞']]},
+ state:{cash:'198,000.00',terminal:'出钞中'}},
+
+{ph:5,t:'⑲ 吐钞并等待取走',d:'钞口打开，持卡人取走现金。传感器确认钞票被取走；若超时未取，ATM 可能回收钞票并按“未取钞”处理，触发冲正或挂账。',
+ nodes:['atm','card'],edges:[{id:'e1',dir:'resp'}],
+ msg:{mti:'设备动作',name:'吐钞 / 取钞检测',dir:'ATM ↔ 持卡人',fields:[
+  ['取钞','已取走','传感器确认'],['超时','未取','回收并进入异常流程'],
+  ['EJ','电子流水','记录出钞结果']]},
+ state:{terminal:'等待取钞/已取钞'}},
+
+{ph:5,t:'⑳ 完成确认与账务闭环',d:'终端上送交易完成/确认（不同机构可能使用 0220/0230 或状态通知；单报文模式下扣款已在授权时完成）。核心据此把预授权转为正式扣款或确认交易成功，并关联 EJ 与流水。',
+ nodes:['atm','net','pre','esb','core'],edges:[{id:'e2',dir:'req'},{id:'e3',dir:'req'},{id:'e4',dir:'req'},{id:'e5',dir:'req'},{id:'e5',dir:'resp'}],
+ msg:{mti:'0220 / 0230（或状态通知）',name:'完成确认',dir:'ATM → 核心',fields:[
+  ['原交易','STAN/RRN','关联 0200/0210'],['出钞','2,000.00','实际出钞金额'],
+  ['结果','成功','扣款确认/预授权转完成'],['幂等','—','重复确认不重复扣款']]},
+ state:{terminal:'交易完成',reconcile:'待日终核对'}},
+
+{ph:5,t:'㉑ 打印凭条、退卡与 EJ 记录',d:'ATM 打印交易凭条（卡号脱敏、金额、时间、授权码、手续费等），退卡或按规则吞卡；电子流水 EJ 保存完整交易与设备状态，供对账和差错查证。',
+ nodes:['atm','card'],edges:[{id:'e1',dir:'resp'}],
+ msg:{mti:'本地动作',name:'凭条 / 退卡 / EJ',dir:'ATM 本地',fields:[
+  ['凭条','—','脱敏卡号、金额、授权码'],['退卡','—','超时未取则吞卡'],
+  ['EJ','电子流水','不可篡改的交易凭证']]},
+ state:{terminal:'回到待机'}},
+
+{ph:6,t:'㉒ 吐钞失败或超时：发起冲正',reset:true,d:'若出钞失败、部分出钞、卡钞或通信超时，终端/前置发起冲正（ISO 8583 0420），携带原交易的 STAN、RRN、金额与原始报文，请求撤销或回滚。',
+ nodes:['atm','net','pre'],edges:[{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+ branch:{type:'red',text:'关键原则：冲正必须幂等且带原交易标识。即使冲正响应丢失，也会按原流水号重试，避免“已扣款但未吐钞”或“已吐钞但未扣款”。'},
+ msg:{mti:'0420',name:'冲正请求（Reversal）',dir:'ATM → 前置/核心',fields:[
+  ['MTI','0420','冲正请求；0430 应答'],['F90','原始报文','原 MTI/STAN/金额等'],
+  ['F11/F37','STAN/RRN','定位原交易'],['原因','—','未吐钞/部分出钞/超时']]},
+ state:{card:'6222 **** **** 1234（本行）',account:'48,000.00',avail:'48,000.00',freeze:'0.00',amount:'2,000.00',auth:'123456',stann:'000123',fee:'—',cash:'200,000.00（未出钞）',key:'PIN 校验通过',terminal:'冲正处理中（已扣款·未吐钞）',reconcile:'待核查'}},
+
+{ph:6,t:'㉓ 核心回滚：恢复余额/释放冻结',d:'核心收到冲正后，若原交易已扣款则反向记账、恢复余额；若为预授权则释放冻结。冲正成功返回 0430，终端据此更新出钞与账务状态。',
+ nodes:['pre','esb','core'],edges:[{id:'e4',dir:'req'},{id:'e5',dir:'req'},{id:'e5',dir:'resp'},{id:'e4',dir:'resp'}],
+ msg:{mti:'0430',name:'冲正应答',dir:'核心 → 前置',fields:[
+  ['F39','应答码','00 冲正成功'],['账务','反向分录','退款/释放冻结'],
+  ['幂等','原流水','重复冲正不重复退款']]},
+ state:{account:'50,000.00',avail:'50,000.00',freeze:'0.00',auth:'—',terminal:'冲正成功，余额已恢复'}},
+
+{ph:6,t:'㉔ 冲正失败：挂账与差错处理',d:'若冲正超时、失败或状态不明，系统进入差错/挂账流程：登记待处理长款或短款，人工核查 EJ、钞箱、核心流水与银联记录；跨行交易通过银联差错平台调账，不得直接以现金退长款。',
+ nodes:['pre','core','settle'],edges:[{id:'e10',dir:'req'},{id:'e10',dir:'resp'}],
+ branch:{type:'',text:'长款（账扣了、钱没出）：挂“待处理出纳长款”，核实后退回客户账户；短款（钱出了、账没扣）：挂账追款，必要时止付/协助追讨。跨行差错有处理时限。'},
+ msg:{mti:'差错/挂账',name:'人工核查与调账',dir:'前置/核心 → 清算差错',fields:[
+  ['长款','待处理出纳长款','贷记客户/挂账'],['短款','其他应收款','追款/责任人赔偿'],
+  ['跨行','银联差错','查询/查复/退单/调账']]},
+ state:{reconcile:'存在待处理差错',terminal:'冲正失败/状态不明，转差错挂账'}},
+
+{ph:6,t:'㉕ 吞卡、忘取与密码锁定',reset:true,d:'客户忘取卡、卡片被吞或密码连续错误时，终端按规则吞卡并记录；客户需凭身份核验到网点领卡或挂失。吞卡与锁定事件同样进入 EJ 与运维工单。',
+ nodes:['atm','card','monitor'],edges:[{id:'e12',dir:'req'}],
+ msg:{mti:'设备事件',name:'吞卡 / 锁定 / 告警',dir:'ATM → 监控',fields:[
+  ['事件','吞卡/锁定','记录卡号脱敏与时间'],['领卡','身份核验','网点流程'],
+  ['告警','监控平台','工单与远程处置']]},
+ state:{card:'6222 **** **** 1234（本行）',account:'48,000.00',avail:'48,000.00',freeze:'0.00',amount:'2,000.00',auth:'123456',stann:'000123',fee:'—',cash:'198,000.00（已出钞）',key:'PIN 校验通过',terminal:'吞卡/锁定（忘取或密码错）',reconcile:'待日终核对'}},
+
+{ph:7,t:'㉖ 日终三方对账',reset:true,d:'日终批量比对 ATM 电子流水 EJ、前置交易流水与核心账务（跨行还包括银联清算文件）。逐笔核对金额、状态、授权码、冲正与手续费，差异进入差错队列。',
+ nodes:['atm','pre','core','settle'],edges:[{id:'e11',dir:'off'},{id:'e10',dir:'off'}],
+ msg:{mti:'批量文件',name:'对账文件核对',dir:'日终批处理',fields:[
+  ['EJ','ATM 流水','实际出钞/设备状态'],['前置','交易流水','报文与应答'],
+  ['核心','账务流水','扣款/冲正/余额'],['银联','清算文件','跨行交易与手续费']]},
+ state:{card:'6222 **** **** 1234（本行）',account:'48,000.00',avail:'48,000.00',freeze:'0.00',amount:'2,000.00',auth:'123456',stann:'000123',fee:'—',cash:'198,000.00',key:'PIN 校验通过',terminal:'待机/运维中',reconcile:'三方核对中'}},
+
+{ph:7,t:'㉗ 钞箱盘点与长短款',d:'清机加钞时双人清点钞箱，按“期初现金 + 加钞 − 净出钞 = 期末应有现金”核对。实际现金与账面不符即形成长短款，按会计制度挂账、核查与调整。',
+ nodes:['atm','settle'],edges:[{id:'e11',dir:'off'}],
+ msg:{mti:'现金盘点',name:'钞箱核对 / 长短款',dir:'清机 → 账务',fields:[
+  ['公式','期初+加钞−净出钞','= 应有期末现金'],['长款','现金多于账面','挂账并退客户'],
+  ['短款','现金少于账面','挂账追款/赔偿']]},
+ state:{cash:'198,000.00（双人盘点中）',reconcile:'长短款登记'}},
+
+{ph:7,t:'㉘ 跨行清算与资金结算',reset:true,d:'银联按收单行、发卡行的应收应付进行净额清算，生成清算报表与手续费/交换费明细；银行据此完成资金划付、差错调账与对账确认。',
+ nodes:['union','issuer','settle'],edges:[{id:'e9',dir:'off'},{id:'e10',dir:'off'}],
+ msg:{mti:'清算批量',name:'净额清算 / 手续费',dir:'银联 → 成员行',fields:[
+  ['净额','应收/应付','按机构轧差'],['手续费','交换费/服务费','按规则分摊'],
+  ['差错','调账','银联差错平台处理']]},
+ state:{card:'6225 **** **** 5678（他行）',account:'48,000.00（发卡行）',avail:'48,000.00（发卡行）',freeze:'0.00',amount:'2,000.00',auth:'654321',stann:'000123',fee:'示例 2.00 元（以实际为准）',cash:'198,000.00',key:'PIN 校验通过',terminal:'待机/运维中',reconcile:'清算完成'}},
+
+{ph:7,t:'㉙ 监控运维、加钞与密钥轮换',d:'运维侧持续监控设备在线率、钞箱余量、故障码与密钥有效期，安排加钞清机、版本升级与密钥轮换。至此一笔取款从插卡到资金、现金、账务、清算全部闭环。',
+ nodes:['monitor','pre','atm'],edges:[{id:'e12',dir:'req'},{id:'e2',dir:'off'}],
+ msg:{mti:'运维事件',name:'监控 / 加钞 / 密钥轮换',dir:'运维 → 终端/前置',fields:[
+  ['监控','在线/钞箱/故障','告警工单'],['加钞','双人清点','现金与尾箱管理'],
+  ['密钥','轮换/更新','TMK/ZPK 生命周期']]},
+ state:{terminal:'待机/运维中',reconcile:'闭环完成'}}
+]
+};
+
+/* =====================================================================
+ * 剧本二：ATM 网络排障定位（教学虚构地址，不代表真实银行配置）
+ * 从 ATM 出发，按 物理→二层→DNS→路由→TCP→防火墙→抓包→修复 逐层排除
+ * ===================================================================== */
+const TROUBLE={
+ key:'trouble',
+ title:'ATM 网络故障定位 · 从插卡超时到防火墙放行',
+ subtitle:'以一台香港某支行 ATM（示例 TID HK-ATM-000123，10.20.30.45/24）签到/交易超时为例，用 ping、nslookup/dig、traceroute/mtr、nc、ss、tcpdump、firewall-cmd、iptables/nft、openssl/curl 等命令逐层定位。所有 IP、域名、规则均为教学虚构，生产操作须授权、留痕、可回滚。',
+ topoTitle:'排障路径拓扑（点击设备查看职责）',
+ msgTitle:'命令与终端回显',
+ stateTitle:'网络诊断状态（实时变化）',
+ legend:'<span><i></i>探测 / 请求</span><span><i class="resp"></i>回显 / 响应</span><span><i class="off"></i>抓包·旁路</span>',
+ downloadName:'银行ATM网络排障定位动画.html',
+ phases:['故障受理与信息收集','物理层与终端本地','二层·网关·ARP','DNS 解析','路由与逐跳路径','TCP 端口与前置服务','防火墙与策略','抓包·修复·复盘'],
+ init:{
+  tid:'HK-ATM-000123', site:'香港·某支行（示例）', ip:'10.20.30.45/24', gw:'10.20.30.1', dns:'10.20.0.53',
+  target:'atm-gw.hkbea.internal:8443', link:'待检查', pingGw:'—', dnsOk:'—', route:'—',
+  tcp:'—', listen:'—', fw:'—', cap:'—', root:'—', recover:'未恢复'
+ },
+ stateOrder:['tid','site','ip','gw','dns','target','link','pingGw','dnsOk','route','tcp','listen','fw','cap','root','recover'],
+ stateLabels:{tid:'终端号',site:'网点',ip:'本机地址',gw:'默认网关',dns:'DNS 服务器',target:'目标前置',link:'物理链路',pingGw:'网关连通',dnsOk:'域名解析',route:'路由选路',tcp:'TCP 8443',listen:'前置监听',fw:'防火墙策略',cap:'抓包结论',root:'根因定位',recover:'恢复状态'},
+ wide:['tid','site','target','root'],
+ steps:[
+ {ph:0,t:'① 受理：记录现象、时间与影响面',d:'先确认是单台还是批量、报错码、发生时间、是否与变更/告警相关。ATM 签到失败、交易超时通常表现为“通信超时/连接失败”，需结合监控、终端日志与 EJ 流水判断范围。',
+  nodes:['atm','monitor'],edges:[{id:'e12',dir:'req'}],
+  term:{title:'ATM 运维终端 · 故障受理',lines:[
+   ['c','date "+%F %T %Z"'],
+   ['o','2026-12-26 10:12:05 HKT'],
+   ['c','journalctl -u atm-agent --since "30 min ago" --no-pager | tail -n 20'],
+   ['o','ERROR connect to atm-gw:8443: Connection timed out'],
+   ['o','WARN 签到失败，重试 3 次仍超时；TID=HK-ATM-000123'],
+   ['ok','现象：签到/交易超时；同网段另一台 ATM 正常']]},
+  state:{link:'待检查',recover:'未恢复'},
+  branch:'若多台或多网点同时超时，优先怀疑上游专线、边界防火墙、DNS 或前置集群，而不是单台终端。'},
+
+ {ph:0,t:'② 授权、备份与信息收集',d:'生产排障须在变更窗口、经授权并双人复核；先备份网络与防火墙配置、记录基线，避免边查边改导致不可回滚。只读诊断命令可先行，任何放行/重启/重载操作需审批。',
+  nodes:['atm','monitor'],edges:[],
+  term:{title:'配置备份（只读 + 留痕）',lines:[
+   ['c','hostname; uname -a; uptime'],
+   ['o','hk-atm-000123 Linux 5.14.0-xxx #1 SMP x86_64'],
+   ['c','mkdir -p /root/netbak && ip route > /root/netbak/route.$(date +%s)'],
+   ['c','iptables-save > /root/netbak/iptables.$(date +%s)'],
+   ['c','firewall-cmd --list-all > /root/netbak/firewalld.$(date +%s)'],
+   ['ok','路由、iptables、firewalld 基线已备份，变更单号 CHG-20261226-01']]},
+  state:{},
+  branch:'涉及防火墙、路由、DNS 的变更必须有回滚方案与变更单号；禁止在生产终端随意重启网络或清空规则。'},
+
+ {ph:1,t:'③ 物理链路与网卡状态',d:'先排除网线、端口、光模块、交换机端口与网卡。ethtool 看 Link detected 与速率/双工，ip -s link 看 errors/dropped 计数。',
+  nodes:['atm','net'],edges:[{id:'e2',dir:'req'}],
+  term:{title:'物理层检查',lines:[
+   ['c','ethtool eth0'],
+   ['o','Speed: 1000Mb/s  Duplex: Full  Link detected: yes'],
+   ['c','ip -s link show eth0'],
+   ['o','RX packets 128430 errors 0 dropped 0'],
+   ['o','TX packets 120112 errors 0 dropped 0'],
+   ['ok','链路 UP、千兆全双工、无错包/丢包，物理层正常']]},
+  state:{link:'UP · 1000Mb/s 全双工 · 0 错包'},
+  branch:'若 Link detected: no，或 errors/dropped 持续增长，先处理网线/端口/VLAN/交换机，不要继续查上层。'},
+
+ {ph:1,t:'④ 核对 IP、掩码、网关与 DNS',d:'确认终端地址、默认网关、DNS 与规划一致。IP 冲突、掩码错误、网关缺失或 DNS 配错，都会造成“能 ping 通但连不上业务”。',
+  nodes:['atm'],edges:[],
+  term:{title:'地址与配置核对',lines:[
+   ['c','ip -br addr show eth0'],
+   ['o','eth0  UP  10.20.30.45/24'],
+   ['c','ip route'],
+   ['o','default via 10.20.30.1 dev eth0'],
+   ['o','10.20.30.0/24 dev eth0 proto kernel scope link src 10.20.30.45'],
+   ['c','cat /etc/resolv.conf'],
+   ['o','nameserver 10.20.0.53'],
+   ['o','search hkbea.internal'],
+   ['ok','IP/掩码/网关/DNS 与基线一致']]},
+  state:{ip:'10.20.30.45/24',gw:'10.20.30.1',dns:'10.20.0.53'},
+  branch:'若地址缺失、冲突或掩码/网关错误，先修正配置并验证，再继续向上排查。'},
+
+ {ph:1,t:'⑤ 终端代理进程、端口与资源',d:'检查 ATM 通信代理是否存活、连接处于什么状态，以及磁盘、内存、文件句柄是否耗尽。SYN-SENT 表示请求已发出但尚未完成三次握手。',
+  nodes:['atm'],edges:[],
+  term:{title:'进程 / 连接 / 资源',lines:[
+   ['c','systemctl status atm-agent --no-pager'],
+   ['o','Active: active (running) since 2026-12-20 08:00'],
+   ['c','ss -tnp | grep 8443'],
+   ['o','SYN-SENT 10.20.30.45:51234 -> 10.40.8.10:8443'],
+   ['c','df -h /; free -m'],
+   ['o','/ 使用率 38%；可用内存约 1.2G'],
+   ['ok','进程在运行，连接停在 SYN-SENT（请求已发出，握手未完成）']]},
+  state:{listen:'客户端 SYN-SENT'},
+  branch:'若进程退出、磁盘满或句柄耗尽，先恢复终端服务；若连接已 ESTABLISHED 但业务报错，问题在应用层。'},
+
+ {ph:2,t:'⑥ 网关连通与 ARP 解析',d:'ping 网关并查看 ARP 表，判断二层是否可达。网关是离开本网段的第一跳，ARP 为 FAILED/INCOMPLETE 通常指向二层问题。',
+  nodes:['atm','net'],edges:[{id:'e2',dir:'req'},{id:'e2',dir:'resp'}],
+  term:{title:'网关与 ARP',lines:[
+   ['c','ping -c 4 -W 2 10.20.30.1'],
+   ['o','4 packets transmitted, 4 received, 0% packet loss'],
+   ['o','rtt min/avg/max = 0.4/0.6/1.1 ms'],
+   ['c','ip neigh show 10.20.30.1'],
+   ['o','10.20.30.1 dev eth0 lladdr 00:1a:2b:3c:4d:5e REACHABLE'],
+   ['ok','网关可达，ARP 已解析']]},
+  state:{pingGw:'通 · 0% 丢包 · ARP REACHABLE'},
+  branch:'若 ping 网关不通：查接入交换机端口/VLAN、网关接口、ARP 代理与网线；ARP 异常多为二层问题。'},
+
+ {ph:2,t:'⑦ 同网段对比，隔离单台还是整段',d:'用同网段另一台正常 ATM 或运维机做对照，区分“本机问题”还是“接入/网关/策略问题”。',
+  nodes:['atm','net','monitor'],edges:[{id:'e2',dir:'req'}],
+  term:{title:'横向对照',lines:[
+   ['c','ping -c 3 10.20.30.60'],
+   ['o','3 received, 0% packet loss（同网段正常终端）'],
+   ['c','arping -c 2 -I eth0 10.20.30.1'],
+   ['o','Unicast reply from 10.20.30.1 [00:1A:2B:3C:4D:5E]'],
+   ['ok','同网段通信正常，接入交换机整体无故障']]},
+  state:{pingGw:'通（同网段对照正常）'},
+  branch:'若同网段所有主机都不通，优先查接入交换机/VLAN/网关；仅本机异常则回到网卡、IP 冲突、本机防火墙。'},
+
+ {ph:3,t:'⑧ 域名解析：nslookup / dig',d:'业务通常用域名而非 IP。检查 DNS 服务器、搜索域与解析结果；DNS 失败会表现为“无法解析主机”。',
+  nodes:['atm','net'],edges:[{id:'e2',dir:'req'},{id:'e2',dir:'resp'}],
+  term:{title:'DNS 解析',lines:[
+   ['c','nslookup atm-gw.hkbea.internal'],
+   ['o','Server: 10.20.0.53  Address: 10.20.0.53#53'],
+   ['o','Name: atm-gw.hkbea.internal  Address: 10.40.8.10'],
+   ['c','dig +short atm-gw.hkbea.internal'],
+   ['o','10.40.8.10'],
+   ['ok','域名正常解析到 10.40.8.10']]},
+  state:{dnsOk:'解析成功 → 10.40.8.10'},
+  branch:'若出现 NXDOMAIN、timeout 或错误地址：查 DNS 可达性、搜索域、hosts 与缓存（systemd-resolve --flush-caches）。'},
+
+ {ph:3,t:'⑨ 绕过 DNS，用 IP 直连验证',d:'直接用解析出的 IP 测试，把“DNS 问题”与“网络/端口问题”分开。',
+  nodes:['atm','net','pre'],edges:[{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+  term:{title:'IP 直连（绕过 DNS）',lines:[
+   ['c','nc -vz -w 3 10.40.8.10 8443'],
+   ['o','nc: connect to 10.40.8.10 port 8443 (tcp) timed out'],
+   ['cmt','# 域名解析正常，但 IP:端口仍超时 → 不是 DNS 问题']]},
+  state:{dnsOk:'解析正常；IP 直连超时'},
+  branch:'若 IP 直连成功而域名失败，锁定 DNS；若 IP 直连也失败，继续查路由、防火墙与端口。'},
+
+ {ph:4,t:'⑩ 路由表与内核选路',d:'用 ip route get 看内核实际选路，确认是否有默认路由、更具体路由或错误网关。',
+  nodes:['atm','net'],edges:[{id:'e2',dir:'req'}],
+  term:{title:'路由选路',lines:[
+   ['c','ip route get 10.40.8.10'],
+   ['o','10.40.8.10 via 10.20.30.1 dev eth0 src 10.20.30.45 uid 0'],
+   ['c','ip route'],
+   ['o','default via 10.20.30.1 dev eth0'],
+   ['o','10.20.30.0/24 dev eth0 proto kernel scope link src 10.20.30.45'],
+   ['ok','选路正确，经网关 10.20.30.1 转发']]},
+  state:{route:'经 10.20.30.1 → 10.40.8.10'},
+  branch:'若提示 Network unreachable、走了错误接口/网关，或存在不对称回程路由，先修路由。'},
+
+ {ph:4,t:'⑪ 逐跳路径：traceroute / mtr',d:'用 TCP 探测（-T）而非仅 ICMP：很多防火墙允许 ICMP 但丢弃业务端口。mtr 可同时观察丢包位置。',
+  nodes:['atm','net','pre'],edges:[{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+  term:{title:'逐跳路径（TCP 8443）',lines:[
+   ['c','traceroute -n -T -p 8443 -m 12 10.40.8.10'],
+   ['o','1  10.20.30.1    0.6 ms'],
+   ['o','2  10.20.254.1  1.1 ms'],
+   ['o','3  10.40.0.1    1.8 ms'],
+   ['o','4  * * *'],
+   ['o','5  * * *'],
+   ['c','mtr -T -P 8443 -r -c 10 10.40.8.10'],
+   ['o','10.40.0.1  Loss 0%；其后 Loss 100%'],
+   ['cmt','# 到达边界防火墙后，8443 探测无响应']]},
+  state:{route:'可达 10.40.0.1（边界），其后 8443 无响应'},
+  branch:'若某跳之后全部超时，重点查该跳设备的 ACL/防火墙/路由；ICMP 能通不代表 TCP 端口放行。'},
+
+ {ph:5,t:'⑫ TCP 端口连通性：nc 区分三种结果',d:'nc -vz 是最快的端口探测。timeout 多为 DROP/路由不可达；Connection refused 多为端口未监听或被 REJECT；succeeded 表示三次握手成功。',
+  nodes:['atm','net','pre'],edges:[{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+  term:{title:'端口探测',lines:[
+   ['c','nc -vz -w 3 10.40.8.10 8443'],
+   ['o','nc: connect to 10.40.8.10 port 8443 (tcp) timed out'],
+   ['cmt','# 本场景：超时（DROP/无响应），而非 refused'],
+   ['c','nc -vz -w 3 10.40.8.10 22'],
+   ['o','Connection refused（对照：主机可达、22 未开）']]},
+  state:{tcp:'8443 超时；22 refused（主机可达）'},
+  branch:'timeout→查防火墙 DROP/路由；refused→查服务监听/REJECT；succeeded→进入 TLS/应用层。'},
+
+ {ph:5,t:'⑬ 前置侧确认监听与服务',d:'登录前置或跳板，确认 8443 是否在正确地址监听、服务是否健康、是否只绑定回环；并查看是否收到该终端连接。',
+  nodes:['pre'],edges:[],
+  term:{title:'前置监听与日志',lines:[
+   ['c','ss -lntp | grep 8443'],
+   ['o','LISTEN 0 511 *:8443 *:* users:(("atm-gw",pid=2104))'],
+   ['c','systemctl status atm-gw --no-pager'],
+   ['o','Active: active (running)'],
+   ['c','journalctl -u atm-gw --since "30 min ago" | tail'],
+   ['o','（无来自 10.20.30.45 的连接日志）'],
+   ['ok','前置正常监听 0.0.0.0:8443，服务健康']]},
+  state:{listen:'*:8443 LISTEN，服务运行；无该终端连接日志'},
+  branch:'若只监听 127.0.0.1、进程异常或日志报错，问题在前置应用；本场景监听正常，指向网络/防火墙。'},
+
+ {ph:6,t:'⑭ 本机 firewalld 区域与端口',d:'检查 firewalld 状态、默认 zone、开放端口/服务与 rich rule；确认 8443 是否放行、源地址是否受限。',
+  nodes:['net'],edges:[],
+  term:{title:'firewalld 策略',lines:[
+   ['c','firewall-cmd --state'],
+   ['o','running'],
+   ['c','firewall-cmd --get-default-zone'],
+   ['o','trusted'],
+   ['c','firewall-cmd --list-all'],
+   ['o','zone: trusted; services: ssh; ports: 22/tcp'],
+   ['o','rich rules:'],
+   ['o','  rule family="ipv4" source address="10.20.30.0/24" port port="8443" protocol="tcp" drop']]},
+  state:{fw:'存在针对 ATM 网段的 8443 DROP rich rule'},
+  branch:'若端口未开放，需按变更流程放行；若有 source 限制，核对 ATM 网段与源 IP。'},
+
+ {ph:6,t:'⑮ iptables / nftables 与 NAT',d:'查看 filter 表 INPUT/FORWARD 链、默认策略与命中计数，以及 nat 表的 SNAT/DNAT/端口映射；现代系统也可能使用 nftables。',
+  nodes:['net'],edges:[],
+  term:{title:'iptables / nft / NAT',lines:[
+   ['c','iptables -L -n -v --line-numbers'],
+   ['o','Chain FORWARD (policy DROP)'],
+   ['o','1  0 0 DROP tcp -- * * 10.20.30.0/24 10.40.8.10 dpt:8443'],
+   ['c','iptables -S | grep 8443'],
+   ['o','-A FORWARD -s 10.20.30.0/24 -d 10.40.8.10 -p tcp --dport 8443 -j DROP'],
+   ['c','nft list ruleset | grep -A2 8443'],
+   ['o','ip saddr 10.20.30.0/24 ip daddr 10.40.8.10 tcp dport 8443 drop'],
+   ['c','iptables -t nat -L -n -v'],
+   ['o','（无异常 DNAT/SNAT）']]},
+  state:{fw:'FORWARD/nft 均有 8443 DROP；NAT 正常'},
+  branch:'REJECT 会回 RST（nc 立即 refused）；DROP 表现为超时。注意规则顺序与命中计数。'},
+
+ {ph:6,t:'⑯ 边界防火墙变更与根因确认',d:'对比正常网点策略、查变更工单与最近配置发布，确认是否为新增拒绝规则、策略未同步或回程路由不对称。',
+  nodes:['net','pre','atm'],edges:[{id:'e2',dir:'req'},{id:'e3',dir:'req'}],tone:'bad',
+  term:{title:'变更核对与根因',lines:[
+   ['c','firewall-cmd --list-rich-rules --zone=trusted'],
+   ['o','rule family="ipv4" source address="10.20.30.0/24" port port="8443" protocol="tcp" drop'],
+   ['c','grep -R "8443" /etc/firewalld/ 2>/dev/null'],
+   ['o','/etc/firewalld/zones/trusted.xml: <rule ... drop/>'],
+   ['c','conntrack -L | grep 10.40.8.10'],
+   ['o','（无 ESTABLISHED，仅有 SYN_SENT 超时条目）'],
+   ['err','根因：边界防火墙近期变更新增 DROP，阻断 ATM 网段→前置 8443']]},
+  state:{root:'边界防火墙 DROP 10.20.30.0/24→10.40.8.10:8443',fw:'策略命中 DROP'},
+  branch:'若为误配/灰度未完成，按回滚或补放行处理；若属安全策略有意拦截，须走安全评审与白名单申请，不能私自关闭。'},
+
+ {ph:7,t:'⑰ 抓包确认丢包位置',d:'在 ATM 侧或边界接口抓包，观察 SYN 是否发出、是否收到 SYN-ACK/RST、有无重传与 ICMP。抓包是区分“没发出去”和“被丢弃/拒绝”的硬证据。',
+  nodes:['atm','net'],edges:[{id:'e2',dir:'req'}],tone:'warn',
+  term:{title:'tcpdump 抓包',lines:[
+   ['c','tcpdump -i any -nn -e host 10.40.8.10 and tcp port 8443 -c 20'],
+   ['o','10.20.30.45.51234 > 10.40.8.10.8443: S seq ... win 64240'],
+   ['o','10.20.30.45.51234 > 10.40.8.10.8443: S ... (retransmission)'],
+   ['o','（重复重传 SYN，无 SYN-ACK / RST）'],
+   ['cmt','# 只有 SYN 重传、无任何回应 → 包在途中被 DROP']]},
+  state:{cap:'SYN 重传，无 SYN-ACK/RST，符合 DROP'},
+  branch:'收到 RST 多为端口未监听/REJECT；看到三次握手完成但无应用数据，问题在 TLS/应用；本机未发出 SYN 则查路由/网卡/本机防火墙。'},
+
+ {ph:7,t:'⑱ TLS 与应用层验证',d:'端口恢复后，用 openssl/curl 验证 TLS 握手、证书、SNI 与健康检查。当前 TCP 未建立，握手无法开始。',
+  nodes:['pre'],edges:[],
+  term:{title:'TLS / HTTP 探测',lines:[
+   ['c','openssl s_client -connect 10.40.8.10:8443 -servername atm-gw.hkbea.internal'],
+   ['o','connect: Connection timed out（TCP 未建立）'],
+   ['c','curl -v --connect-timeout 3 https://atm-gw.hkbea.internal/health'],
+   ['o','Trying 10.40.8.10... connect to 10.40.8.10 port 8443 timed out']]},
+  state:{cap:'TCP 未建立，TLS/HTTP 暂无法验证'},
+  branch:'端口通后若握手失败：查证书有效期/链、SNI、TLS 版本与密码套件；若返回 5xx，查前置与后端服务。'},
+
+ {ph:7,t:'⑲ 前置日志、HSM 与后端连通',d:'确认请求是否到达前置、HSM/核心是否可达。本场景前置无连接日志，说明请求未到达，进一步排除应用与 HSM。',
+  nodes:['pre','hsm'],edges:[{id:'e6',dir:'req'},{id:'e6',dir:'resp'}],
+  term:{title:'前置 → HSM / 核心',lines:[
+   ['c','journalctl -u atm-gw --since "10 min ago" | grep -i 10.20.30.45'],
+   ['o','（无匹配：请求未到达前置）'],
+   ['c','nc -vz -w 3 10.40.8.20 9000'],
+   ['o','succeeded（前置到 HSM 正常）'],
+   ['c','nc -vz -w 3 10.40.8.30 8080'],
+   ['o','succeeded（前置到核心/ESB 正常）']]},
+  state:{listen:'前置/HSM/核心链路均正常，问题在入口策略'},
+  branch:'若前置有连接但返回错误，再查报文格式、MAC、密钥、HSM 与核心超时；本场景不涉及。'},
+
+ {ph:7,t:'⑳ 按变更流程放行并验证规则',d:'在授权窗口内按最小开放原则放行 ATM 网段到前置 8443（限定源/目的/端口）。firewalld 需 --permanent 后 reload；iptables 需持久化。',
+  nodes:['net','pre'],edges:[{id:'e3',dir:'req'},{id:'e3',dir:'resp'}],
+  term:{title:'策略修复（变更窗口）',lines:[
+   ['c','firewall-cmd --permanent --zone=trusted --add-rich-rule=\'rule family="ipv4" source address="10.20.30.0/24" destination address="10.40.8.10" port port="8443" protocol="tcp" accept\''],
+   ['o','success'],
+   ['c','firewall-cmd --reload'],
+   ['o','success'],
+   ['c','firewall-cmd --list-rich-rules | grep 8443'],
+   ['o','rule ... accept（原 DROP 已被更精确规则覆盖/移除）'],
+   ['cmt','# iptables 场景：iptables -I FORWARD ... -j ACCEPT，再 iptables-save 持久化']]},
+  state:{fw:'已按最小权限放行 8443/tcp（permanent）',root:'策略已修正'},
+  branch:'若放行后仍不通，检查规则顺序、zone、回程路由、NAT 与上游防火墙；保留回滚命令。'},
+
+ {ph:7,t:'㉑ 端到端验证：端口、TLS、签到与交易',d:'从 ATM 侧依次验证 TCP、TLS、应用健康，再做签到、余额查询与小额测试交易，并观察监控时延与在线率。',
+  nodes:['atm','net','pre','monitor'],edges:[{id:'e2',dir:'req'},{id:'e3',dir:'req'},{id:'e3',dir:'resp'},{id:'e2',dir:'resp'}],
+  term:{title:'端到端恢复验证',lines:[
+   ['c','nc -vz -w 3 10.40.8.10 8443'],
+   ['o','succeeded!'],
+   ['c','curl -sS --connect-timeout 3 https://atm-gw.hkbea.internal/health'],
+   ['o','{"status":"UP","latency_ms":12}'],
+   ['c','journalctl -u atm-agent -f'],
+   ['o','签到成功；0200 余额查询应答 00；测试交易完成'],
+   ['ok','链路恢复，ATM 在线、交易成功']]},
+  state:{tcp:'succeeded',recover:'已恢复：签到/查询/测试交易成功'},
+  branch:'若仅 TCP 通但 TLS/交易失败，回到第 ⑱/⑲ 步查证书、报文、密钥与后端。'},
+
+ {ph:7,t:'㉒ 配置持久化、回滚与变更记录',d:'确认规则重启不丢失，保存配置与变更单；若验证异常，立即用备份回滚并恢复业务。',
+  nodes:['net','monitor'],edges:[],
+  term:{title:'持久化与回滚',lines:[
+   ['c','firewall-cmd --runtime-to-permanent'],
+   ['o','success'],
+   ['c','iptables-save > /etc/iptables/rules.v4 && netfilter-persistent save'],
+   ['o','（iptables 持久化，按发行版选择）'],
+   ['c','diff /root/netbak/iptables.* /etc/iptables/rules.v4'],
+   ['o','仅新增 8443 ACCEPT，其余规则不变'],
+   ['cmt','# 回滚：firewall-cmd --permanent --remove-rich-rule=... && firewall-cmd --reload']]},
+  state:{recover:'已持久化；回滚脚本与变更单已归档'},
+  branch:'任何变更都要能在约定时间内回滚；生产环境禁止“先改了再说”。'},
+
+ {ph:7,t:'㉓ 复盘、监控加固与知识库',d:'输出故障时间线、根因、影响面与改进项：策略变更校验、灰度与双人复核、端口/可达性监控、告警关联与配置基线比对。',
+  nodes:['monitor','atm','net','pre'],edges:[{id:'e12',dir:'req'},{id:'e2',dir:'off'}],
+  term:{title:'故障复盘',lines:[
+   ['o','根因：边界防火墙变更误加 DROP，阻断 ATM 网段→前置 8443'],
+   ['o','影响：该支行 ATM 签到/交易超时；恢复用时以实际工单为准'],
+   ['o','改进：变更前连通性预检、策略命中计数告警、配置基线比对、灰度发布'],
+   ['ok','闭环：监控恢复，案例纳入知识库']]},
+  state:{root:'边界防火墙误拦截（已闭环）',recover:'闭环：监控恢复，纳入知识库'}}
+]
+};
+
+/* =====================================================================
+ * 剧本三：TCP 拥塞控制（经典 Reno 简化模型，教学示意）
+ * 发送端(ATM/客户端) → 路由器/拥塞链路 → 接收端(前置)
+ * 覆盖：三次握手、MSS/rwnd、慢启动、拥塞避免、RTO 超时、快重传/快恢复、Cubic/BBR
+ * ===================================================================== */
+const TCP={
+ key:'tcp',
+ title:'TCP 拥塞控制 · 从三次握手到快恢复的窗口演进',
+ subtitle:'以 ATM 与前置之间的一条 TCP 连接为例，观察 cwnd（拥塞窗口）、ssthresh（慢启动阈值）、rwnd（接收窗口）、RTT 与在途段数如何随 ACK、超时和重复 ACK 变化。数值为经典 Reno 简化教学模型（MSS=1460B），真实实现还受 SACK、时间戳、RTT 抖动、Cubic/BBR 与链路 QoS 影响。',
+ topoTitle:'端到端拥塞路径（点击设备查看职责）',
+ msgTitle:'TCP 报文 / tcpdump 抓包',
+ stateTitle:'拥塞控制状态（实时变化）',
+ legend:'<span><i></i>数据段 / 请求</span><span><i class="resp"></i>ACK 确认</span><span><i class="off"></i>丢包·中断</span>',
+ downloadName:'银行TCP拥塞控制动画.html',
+ phases:['连接与初始窗口','慢启动（指数增长）','拥塞避免（线性增长）','RTO 超时检测','超时恢复：慢启动与拥塞避免','快重传（3 个重复 ACK）','快恢复与稳态','算法对比与银行实践'],
+ init:{
+  mss:'1460', rwnd:'64', cwnd:1, ssthresh:16, swnd:1, rtt:'20 ms', inflight:0,
+  loss:'无', algo:'连接建立', event:'三次握手前'
+ },
+ stateOrder:['mss','rwnd','cwnd','ssthresh','swnd','rtt','inflight','loss','algo','event'],
+ stateLabels:{mss:'MSS（字节）',rwnd:'接收窗口 rwnd',cwnd:'拥塞窗口 cwnd',ssthresh:'慢启动阈值 ssthresh',swnd:'发送窗口 swnd',rtt:'RTT 估计',inflight:'在途段数',loss:'丢包 / 确认',algo:'当前算法阶段',event:'本步事件'},
+ wide:['event','algo'],
+ steps:[
+ {ph:0,t:'① 三次握手建立连接',d:'TCP 先通过 SYN、SYN+ACK、ACK 三次握手建立连接，双方交换初始序列号、MSS 与接收窗口。握手本身不发送应用数据，但决定了后续能一次发多少。',
+  nodes:['atm','net','pre'],edges:[{id:'e2',dir:'req'},{id:'e3',dir:'req'},{id:'e3',dir:'resp'},{id:'e2',dir:'resp'}],
+  msg:{mti:'SYN/SYN-ACK/ACK',name:'TCP 三次握手',dir:'ATM ↔ 前置',fields:[
+   ['SYN','Seq=x','客户端请求连接'],['SYN+ACK','Seq=y,Ack=x+1','服务端确认并同步'],['ACK','Ack=y+1','连接建立，可发数据']]},
+  state:{cwnd:1,ssthresh:16,swnd:1,rtt:'20 ms',inflight:0,loss:'无',algo:'连接建立',event:'握手完成，初始 cwnd=1'},
+  branch:'银行交易在 TCP 之上通常还有 TLS 握手、证书校验与应用层签名；TCP 只负责可靠、有序的字节流传输。'},
+
+ {ph:0,t:'② MSS、接收窗口与发送窗口',d:'MSS 是单个 TCP 段能携带的最大应用数据（常见 1460 字节）；rwnd 是接收端通告的可用缓冲区。实际发送窗口 swnd=min(cwnd, rwnd)，同时受网络拥塞和接收能力约束。',
+  nodes:['atm','net','pre'],edges:[{id:'e3',dir:'resp'},{id:'e2',dir:'resp'}],
+  msg:{mti:'Options/Window',name:'MSS 与接收窗口协商',dir:'前置 → ATM',fields:[
+   ['MSS','1460 字节','MTU 1500 − IP/TCP 头'],['Window','64 MSS','接收端通告 rwnd'],['cwnd','1 MSS','发送端拥塞窗口']]},
+  state:{cwnd:1,ssthresh:16,swnd:1,rtt:'20 ms',inflight:0,loss:'无',algo:'慢启动（初始）',event:'swnd=min(cwnd,rwnd)=1'},
+  branch:'即使网络很空闲，只要接收端 rwnd 较小，发送端也不能超过 rwnd；这是流控，与拥塞控制是两套机制。'},
+
+ {ph:0,t:'③ 发送首批数据段',d:'连接建立后，发送端按当前窗口发出首批数据。此时 cwnd=1，只允许一个未确认段在途，必须等 ACK 回来才能继续。',
+  nodes:['atm','net','pre'],edges:[{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+  msg:{mti:'DATA/ACK',name:'首批数据段',dir:'ATM → 前置',fields:[
+   ['Seq','1','载荷 1460 字节'],['Flags','PSH/ACK','推送数据并确认'],['在途','1 段','等待对端 ACK']]},
+  state:{cwnd:1,ssthresh:16,swnd:1,rtt:'20 ms',inflight:1,loss:'无',algo:'慢启动',event:'1 个段在途，等待 ACK'}},
+
+ {ph:1,t:'④ 第 1 个 RTT：cwnd 1→2',d:'收到 ACK 后，慢启动每确认一个段就把 cwnd 增加约 1 MSS。一个 RTT 内若窗口中的段全部被确认，cwnd 近似翻倍：1→2。',
+  nodes:['atm','net','pre'],edges:[{id:'e3',dir:'resp'},{id:'e2',dir:'resp'},{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+  term:{title:'tcpdump · 一个 RTT 的确认与发送',lines:[
+   ['c','tcpdump -i any -nn "host 10.20.30.45 and tcp port 8443"'],
+   ['o','10:12:01.360 > 10.20.0.10.8443: [P.] seq 1:1461'],
+   ['o','10:12:01.580 < 10.20.0.10.8443: [.] ack 1461'],
+   ['ok','ACK 到达，cwnd 1→2；随后可一次发 2 段']]},
+  state:{cwnd:2,ssthresh:16,swnd:2,rtt:'22 ms',inflight:2,loss:'无',algo:'慢启动',event:'收到 ACK，cwnd 1→2（指数增长）'}},
+
+ {ph:1,t:'⑤ 第 2 个 RTT：cwnd 2→4',d:'两个段被确认后，cwnd 继续翻倍到 4。慢启动阶段增长很快，目的是在不盲目注入流量的前提下尽快探测可用带宽。',
+  nodes:['atm','net','pre'],edges:[{id:'e3',dir:'resp'},{id:'e2',dir:'resp'},{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+  msg:{mti:'DATA/ACK',name:'批量确认后窗口扩大',dir:'双向',fields:[
+   ['发送','2 段','Seq 1461 起'],['确认','ack 2921','累计确认'],['cwnd','2 → 4','一个 RTT 翻倍']]},
+  state:{cwnd:4,ssthresh:16,swnd:4,rtt:'25 ms',inflight:4,loss:'无',algo:'慢启动',event:'cwnd 2→4'}},
+
+ {ph:1,t:'⑥ 第 3 个 RTT：cwnd 4→8',d:'窗口继续指数扩大到 8，在途段增多，路由器队列开始承受更多并发流量，RTT 也可能随之小幅上升。',
+  nodes:['atm','net','pre'],edges:[{id:'e3',dir:'resp'},{id:'e2',dir:'resp'},{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+  msg:{mti:'DATA/ACK',name:'慢启动继续',dir:'双向',fields:[
+   ['发送','4 段','窗口=4'],['确认','累计 ACK','cwnd 4→8'],['RTT','25→30 ms','排队开始影响时延']]},
+  state:{cwnd:8,ssthresh:16,swnd:8,rtt:'30 ms',inflight:8,loss:'无',algo:'慢启动',event:'cwnd 4→8'}},
+
+ {ph:1,t:'⑦ 第 4 个 RTT：cwnd 8→16，触及阈值',d:'cwnd 增长到 16，恰好等于 ssthresh。达到慢启动阈值后，算法从“指数增长”切换为“线性增长”的拥塞避免阶段。',
+  nodes:['atm','net','pre'],edges:[{id:'e3',dir:'resp'},{id:'e2',dir:'resp'},{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+  msg:{mti:'阈值切换',name:'慢启动 → 拥塞避免',dir:'发送端内部',fields:[
+   ['cwnd','16 MSS','达到 ssthresh'],['ssthresh','16 MSS','慢启动阈值'],['策略','指数 → 线性','每 RTT 约 +1 MSS']]},
+  state:{cwnd:16,ssthresh:16,swnd:16,rtt:'38 ms',inflight:16,loss:'无',algo:'达到阈值',event:'cwnd=ssthresh=16，转入拥塞避免'},
+  branch:'慢启动是“每收到一个 ACK 增加 1 MSS”，一个 RTT 内全部确认时近似翻倍；拥塞避免则是每个 RTT 约增加 1 MSS，增长明显放缓。'},
+
+ {ph:2,t:'⑧ 拥塞避免：16→17',d:'进入拥塞避免后，每个 RTT 窗口只增加约 1 MSS。发送速率仍在上升，但不再翻倍，以便更平稳地逼近链路容量。',
+  nodes:['atm','net','pre'],edges:[{id:'e3',dir:'resp'},{id:'e2',dir:'resp'},{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+  msg:{mti:'DATA/ACK',name:'线性增长',dir:'双向',fields:[
+   ['cwnd','16 → 17','每 RTT +1 MSS'],['在途','17 段','队列占用上升'],['RTT','38→45 ms','时延开始增加']]},
+  state:{cwnd:17,ssthresh:16,swnd:17,rtt:'45 ms',inflight:17,loss:'无',algo:'拥塞避免',event:'每 RTT 约 +1 MSS'}},
+
+ {ph:2,t:'⑨ 继续线性增长：17→18',d:'随着在途段增多，路由器队列变长，RTT 从 45ms 升到 55ms。RTT 上升是拥塞的早期信号，说明数据在排队。',
+  nodes:['atm','net','pre'],edges:[{id:'e3',dir:'resp'},{id:'e2',dir:'resp'},{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+  msg:{mti:'DATA/ACK',name:'队列排队加剧',dir:'双向',fields:[
+   ['cwnd','17 → 18','线性增长'],['RTT','45→55 ms','排队时延增加'],['队列','接近上限','丢包风险上升']]},
+  state:{cwnd:18,ssthresh:16,swnd:18,rtt:'55 ms',inflight:18,loss:'无',algo:'拥塞避免',event:'RTT 持续升高，队列排队'},
+  tone:'warn'},
+
+ {ph:2,t:'⑩ 逼近容量：18→19',d:'窗口继续增长到 19，RTT 升到约 70ms。此时链路已接近满载，下一个突发段可能因路由器队列溢出而被丢弃。',
+  nodes:['atm','net','pre'],edges:[{id:'e3',dir:'resp'},{id:'e2',dir:'resp'},{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+  msg:{mti:'DATA/ACK',name:'接近拥塞临界点',dir:'双向',fields:[
+   ['cwnd','18 → 19','仍在线性增长'],['RTT','约 70 ms','排队时延显著'],['风险','队列溢出','即将丢包']]},
+  state:{cwnd:19,ssthresh:16,swnd:19,rtt:'70 ms',inflight:19,loss:'无',algo:'拥塞避免',event:'网络接近容量，丢包风险高'},
+  tone:'warn'},
+
+ {ph:3,t:'⑪ 丢包与 RTO 超时',d:'某一段在路由器队列溢出时被丢弃。发送端没有收到该段的确认，重传计时器 RTO 到期后判定超时。超时是比重复 ACK 更严重的拥塞信号。',
+  nodes:['atm','net','pre'],edges:[{id:'e2',dir:'req'},{id:'e3',dir:'off'}],
+  term:{title:'tcpdump · 重传超时（RTO）',lines:[
+   ['c','tcpdump -i eth0 -nn "tcp port 8443"'],
+   ['o','10:12:09.000 > ... [P.] seq 12001:13461'],
+   ['o','10:12:09.200 > ... [P.] seq 13461:14921   # 该段在路由器被丢弃'],
+   ['o','# 之后没有任何 ACK，RTO 计时器到期'],
+   ['err','10:12:11.200 > ... [P.] seq 13461:14921   # 超时重传']]},
+  state:{cwnd:19,ssthresh:16,swnd:19,rtt:'70 ms',inflight:18,loss:'1 段丢失（RTO 超时）',algo:'超时检测',event:'RTO 到期，判定严重拥塞'},
+  tone:'bad',
+  branch:'RTO 超时意味着长时间没有任何确认，可能是严重拥塞、链路中断或对端无响应；TCP 会采取最保守的降速策略，并对 RTO 指数退避。'},
+
+ {ph:3,t:'⑫ 超时处理：阈值减半、窗口归 1',d:'经典 Reno 对超时的处理是：ssthresh 设为当前 cwnd 的一半（19/2 取整为 9），cwnd 重置为 1，重新进入慢启动；同时 RTO 加倍以避免继续加压。',
+  nodes:['atm','net','pre'],edges:[{id:'e2',dir:'req'},{id:'e3',dir:'off'}],
+  msg:{mti:'RTO 处理',name:'ssthresh 减半 / cwnd 归 1',dir:'发送端内部',fields:[
+   ['ssthresh','floor(19/2)=9','阈值减半'],['cwnd','1 MSS','回到慢启动起点'],['RTO','指数退避','超时时间加倍']]},
+  state:{cwnd:1,ssthresh:9,swnd:1,rtt:'70 ms',inflight:0,loss:'已处理：超时',algo:'慢启动（重置）',event:'cwnd=1，ssthresh=9，重新慢启动'},
+  tone:'bad',
+  branch:'注意：超时后不是简单“减半”，而是把 cwnd 直接压回 1，因为超时代表网络可能已经严重过载。'},
+
+ {ph:4,t:'⑬ 重新慢启动：1→2',d:'窗口从 1 重新开始指数增长。此时 ssthresh=9，因此增长到接近 9 时就会再次切换为拥塞避免。',
+  nodes:['atm','net','pre'],edges:[{id:'e3',dir:'resp'},{id:'e2',dir:'resp'},{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+  msg:{mti:'DATA/ACK',name:'慢启动重启',dir:'双向',fields:[
+   ['cwnd','1 → 2','指数增长'],['ssthresh','9','新阈值'],['RTO','退避后恢复','谨慎提速']]},
+  state:{cwnd:2,ssthresh:9,swnd:2,rtt:'40 ms',inflight:2,loss:'无',algo:'慢启动',event:'cwnd 1→2'}},
+
+ {ph:4,t:'⑭ 2→4',d:'确认持续到达，窗口继续翻倍。',
+  nodes:['atm','net','pre'],edges:[{id:'e3',dir:'resp'},{id:'e2',dir:'resp'},{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+  msg:{mti:'DATA/ACK',name:'指数增长',dir:'双向',fields:[
+   ['cwnd','2 → 4','翻倍'],['在途','4 段',''],['ssthresh','9','尚未触及']]},
+  state:{cwnd:4,ssthresh:9,swnd:4,rtt:'42 ms',inflight:4,loss:'无',algo:'慢启动',event:'cwnd 2→4'}},
+
+ {ph:4,t:'⑮ 4→8',d:'窗口增长到 8，距离新阈值 9 只剩一步。下一次若继续翻倍会超过阈值，因此应改为线性增长。',
+  nodes:['atm','net','pre'],edges:[{id:'e3',dir:'resp'},{id:'e2',dir:'resp'},{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+  msg:{mti:'DATA/ACK',name:'接近新阈值',dir:'双向',fields:[
+   ['cwnd','4 → 8','翻倍'],['ssthresh','9','即将达到'],['下一步','线性 +1','而非翻倍']]},
+  state:{cwnd:8,ssthresh:9,swnd:8,rtt:'46 ms',inflight:8,loss:'无',algo:'慢启动（接近阈值）',event:'cwnd=8，再翻倍将超过 ssthresh=9'}},
+
+ {ph:4,t:'⑯ 达到阈值：8→9，转入拥塞避免',d:'cwnd 达到 ssthresh=9，切换为拥塞避免，之后每个 RTT 只增加约 1 MSS。',
+  nodes:['atm','net','pre'],edges:[{id:'e3',dir:'resp'},{id:'e2',dir:'resp'},{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+  msg:{mti:'阈值切换',name:'再次进入拥塞避免',dir:'发送端内部',fields:[
+   ['cwnd','8 → 9','达到 ssthresh'],['ssthresh','9',''],['策略','线性增长','每 RTT +1']]},
+  state:{cwnd:9,ssthresh:9,swnd:9,rtt:'52 ms',inflight:9,loss:'无',algo:'拥塞避免',event:'cwnd=9，转入拥塞避免'}},
+
+ {ph:5,t:'⑰ 线性增长：9→10',d:'拥塞避免阶段窗口缓慢增加到 10，RTT 再次上升，网络负载逐步加重。',
+  nodes:['atm','net','pre'],edges:[{id:'e3',dir:'resp'},{id:'e2',dir:'resp'},{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+  msg:{mti:'DATA/ACK',name:'线性增长',dir:'双向',fields:[
+   ['cwnd','9 → 10','每 RTT +1'],['RTT','52→58 ms','排队增加'],['在途','10 段','']]},
+  state:{cwnd:10,ssthresh:9,swnd:10,rtt:'58 ms',inflight:10,loss:'无',algo:'拥塞避免',event:'cwnd 9→10'}},
+
+ {ph:5,t:'⑱ 10→11，收到 3 个重复 ACK',d:'窗口到 11 时，中间某段丢失，但后续段仍到达接收端，接收端连续返回相同的 ACK（重复 ACK）。当收到 3 个重复 ACK，发送端判定为局部丢包，而非整体拥塞崩溃。',
+  nodes:['atm','net','pre'],edges:[{id:'e3',dir:'resp'},{id:'e2',dir:'resp'}],
+  term:{title:'tcpdump · 3 个重复 ACK',lines:[
+   ['c','tcpdump -i any -nn "tcp port 8443"'],
+   ['o','10:12:20.100 < ... [.] ack 13461'],
+   ['o','10:12:20.150 < ... [.] ack 13461   # dup ACK #1'],
+   ['o','10:12:20.200 < ... [.] ack 13461   # dup ACK #2'],
+   ['ok','10:12:20.250 < ... [.] ack 13461   # dup ACK #3 → 快重传']]},
+  state:{cwnd:11,ssthresh:9,swnd:11,rtt:'66 ms',inflight:11,loss:'3 个重复 ACK',algo:'快重传检测',event:'连续 3 个 dup ACK，判定局部丢包'},
+  tone:'warn',
+  branch:'3 个重复 ACK 说明对端仍在收到后续数据、链路没有完全中断，因此不必像 RTO 那样把 cwnd 直接压到 1。'},
+
+ {ph:6,t:'⑲ 快重传与快恢复',d:'发送端立即重传丢失段，不必等待 RTO。同时 ssthresh 减半为 floor(11/2)=5；Reno 快恢复把 cwnd 设为 ssthresh+3=8（3 个重复 ACK 代表已有 3 个段离开网络），随后进入拥塞避免。',
+  nodes:['atm','net','pre'],edges:[{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+  msg:{mti:'Fast Retransmit',name:'快重传 + 快恢复',dir:'ATM → 前置',fields:[
+   ['ssthresh','floor(11/2)=5','阈值减半'],['cwnd','5+3=8 MSS','阈值 + 3 个重复 ACK'],['重传','立即重传','不等 RTO']]},
+  state:{cwnd:8,ssthresh:5,swnd:8,rtt:'66 ms',inflight:8,loss:'1 段丢失（快重传）',algo:'快恢复',event:'立即重传，cwnd=ssthresh+3=8'},
+  tone:'warn',
+  branch:'快恢复的“+3”是因为收到 3 个重复 ACK 意味着有 3 个段已成功离开网络、腾出了队列空间；之后每收到新 ACK 再逐步增加窗口。'},
+
+ {ph:6,t:'⑳ 新 ACK 到达：8→9',d:'重传段被确认、新的 ACK 到达后，快恢复结束，窗口按拥塞避免规则继续增长。',
+  nodes:['atm','net','pre'],edges:[{id:'e3',dir:'resp'},{id:'e2',dir:'resp'},{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+  msg:{mti:'DATA/ACK',name:'快恢复 → 拥塞避免',dir:'双向',fields:[
+   ['cwnd','8 → 9','新 ACK 到达'],['ssthresh','5','保持减半值'],['策略','线性增长','']]},
+  state:{cwnd:9,ssthresh:5,swnd:9,rtt:'60 ms',inflight:9,loss:'无',algo:'快恢复→拥塞避免',event:'cwnd 8→9，恢复线性增长'}},
+
+ {ph:6,t:'㉑ 继续恢复：9→10→11',d:'网络恢复后窗口继续线性增长。只要不再丢包，cwnd 会缓慢爬升；一旦再次出现超时或重复 ACK，又会按规则回落，形成典型的“锯齿”。',
+  nodes:['atm','net','pre'],edges:[{id:'e3',dir:'resp'},{id:'e2',dir:'resp'},{id:'e2',dir:'req'},{id:'e3',dir:'req'}],
+  msg:{mti:'DATA/ACK',name:'稳态爬升',dir:'双向',fields:[
+   ['cwnd','9 → 10 → 11','线性增长'],['RTT','约 60–64 ms','趋于稳定'],['形态','锯齿上升','丢包即回落']]},
+  state:{cwnd:11,ssthresh:5,swnd:11,rtt:'64 ms',inflight:11,loss:'无',algo:'拥塞避免',event:'cwnd 恢复到 11，进入稳态'}},
+
+ {ph:6,t:'㉒ 稳态：锯齿与可观测指标',d:'稳态下 cwnd 围绕可用带宽上下波动。运维应关注重传率、RTT、吞吐、队列深度与连接数，而不是只看平均带宽；持续高重传或 RTT 抖动往往意味着链路拥塞、误码或 QoS 配置问题。',
+  nodes:['atm','net','pre','monitor'],edges:[{id:'e12',dir:'req'}],
+  msg:{mti:'监控指标',name:'TCP 健康度观测',dir:'监控平台',fields:[
+   ['重传率','retrans / total','丢包与链路质量'],['RTT','p50/p95/p99','排队与时延抖动'],['吞吐','bytes/s','实际有效载荷'],['队列','drop/queue','拥塞与 QoS']]},
+  state:{cwnd:11,ssthresh:5,swnd:11,rtt:'64 ms',inflight:11,loss:'无',algo:'稳态（锯齿）',event:'增长—丢包—回落，形成锯齿'},
+  branch:'银行交易多为短连接、小报文，cwnd 可能长期停留在慢启动初期；连接复用、TLS 会话复用与合理的并发/限流比单纯调大窗口更重要。'},
+
+ {ph:7,t:'㉓ 现代算法与银行链路实践',d:'经典 Reno 是理解原理的基础。现代系统常用 Cubic（按时间函数增长，对高带宽时延积更友好）或 BBR（基于带宽与 RTT 探测，不单纯依赖丢包）。银行专线、QoS、限流、连接复用与容量规划需要结合实际指标选择与调优。',
+  nodes:['atm','net','pre','monitor'],edges:[{id:'e12',dir:'req'}],
+  msg:{mti:'Cubic/BBR',name:'算法对比与工程实践',dir:'发送端/运维',fields:[
+   ['Reno','丢包驱动，cwnd 锯齿','经典教学模型'],['Cubic','时间函数增长，高 BDP 友好','Linux 常见默认之一'],['BBR','探测带宽/RTT，不只看丢包','适合高延迟或丢包链路'],['银行实践','专线/QoS、限流、连接复用、监控','按业务与容量调优']]},
+  state:{cwnd:11,ssthresh:5,swnd:11,rtt:'64 ms',inflight:11,loss:'无',algo:'总结',event:'按链路与业务选择算法并持续观测'},
+  branch:'本页数值为教学简化：真实 TCP 还涉及 SACK、窗口缩放、时间戳、Nagle/延迟 ACK、拥塞控制算法切换与中间设备行为，生产调优需在授权环境用抓包与监控验证。'}
+]
+};
+
+/* ================= JVM 垃圾回收剧本 ================= */
+const JVM_NODES=[
+ {id:'tpool',x:20,y:40,w:150,h:86,ico:'🧵',nm:'业务线程 / 线程池',sub:'Tomcat 工作线程·TLAB 分配',
+  info:'<ul><li>请求由线程池工作线程处理，对象多在当前线程的 TLAB 中分配。</li><li>STW 期间所有业务线程暂停，请求在 TCP 与线程池队列中等待，表现为 RT 升高、超时与连接堆积。</li><li>线程池队列、拒绝策略与背压会放大 GC 停顿的影响。</li></ul>'},
+ {id:'eden',x:200,y:30,w:170,h:104,ico:'🌱',nm:'Eden 区',sub:'新生代·对象分配首选',
+  info:'<ul><li>新对象优先在 Eden 分配；TLAB 是线程私有的分配缓冲，可减少 CAS 竞争。</li><li>Eden 接近满且 Survivor 有空间时触发 Minor GC（YGC）。</li><li>大对象可能直接进入老年代或在 G1 中作为 Humongous 对象处理。</li></ul>'},
+ {id:'s0',x:410,y:36,w:128,h:80,ico:'🔄',nm:'Survivor 0',sub:'From / To 轮换',
+  info:'<ul><li>YGC 时把 Eden 与在用 Survivor 的存活对象复制到另一个空 Survivor。</li><li>S0/S1 始终一个为空（From/To），每次 GC 轮换角色。</li><li>存活对象在 Survivor 中累计年龄，达到阈值后晋升老年代。</li></ul>'},
+ {id:'s1',x:410,y:132,w:128,h:80,ico:'🔁',nm:'Survivor 1',sub:'与 S0 互为备用',
+  info:'<ul><li>复制算法需要一块完整的备用 Survivor，因此新生代需要预留空间。</li><li>若 Survivor 放不下存活对象，会直接晋升老年代（可能伴随晋升失败/分配担保）。</li><li>动态年龄判断也可能让未达固定阈值的对象提前晋升。</li></ul>'},
+ {id:'old',x:578,y:36,w:176,h:150,ico:'🏛️',nm:'老年代 Old Gen',sub:'长期存活·大对象·晋升',
+  info:'<ul><li>存放长期存活对象、大对象与从 Survivor 晋升的对象。</li><li>老年代不足、晋升失败、显式 System.gc()、元空间不足等可能触发 Full GC。</li><li>传统收集器对老年代做标记-整理，停顿通常比 YGC 长；G1 用 Region 与疏散避免全堆整理。</li></ul>'},
+ {id:'meta',x:792,y:36,w:188,h:78,ico:'📚',nm:'元空间 Metaspace',sub:'类元数据·本地内存',
+  info:'<ul><li>JDK 8 起方法区实现为元空间，位于本地内存而非堆内。</li><li>动态代理、脚本引擎、热部署等频繁类加载可能导致元空间增长并触发 GC。</li><li>可用 -XX:MetaspaceSize / -XX:MaxMetaspaceSize 控制，注意容器内存限额。</li></ul>'},
+ {id:'direct',x:792,y:128,w:188,h:78,ico:'🧩',nm:'直接内存',sub:'NIO 堆外·不受 Xmx 限制',
+  info:'<ul><li>DirectByteBuffer 使用堆外内存，避免堆内/堆外拷贝，受 -XX:MaxDirectMemorySize 限制。</li><li>其回收依赖 Cleaner/虚引用，可能出现堆占用不高但进程内存持续增长。</li><li>容器 OOMKilled 时要同时核算堆、元空间、直接内存、JIT 代码缓存与线程栈。</li></ul>'},
+ {id:'gc',x:200,y:250,w:170,h:86,ico:'⚙️',nm:'GC 工作线程',sub:'标记·复制·并发整理',
+  info:'<ul><li>ParallelGCThreads 控制 STW 阶段并行线程数，ConcGCThreads 控制并发标记线程数。</li><li>G1/ZGC/Shenandoah 的并发阶段与业务线程同时运行，但会占用 CPU 与内存带宽。</li><li>并发速度跟不上分配时，可能退化为 STW 回收甚至 Full GC。</li></ul>'},
+ {id:'safe',x:410,y:250,w:128,h:86,ico:'🚦',nm:'安全点 Safepoint',sub:'STW 暂停边界',
+  info:'<ul><li>JVM 在安全点暂停所有业务线程，才能安全地枚举根、移动对象或整理内存。</li><li>安全点停顿包含“到达安全点”的时间；若线程卡在循环/本地调用，可能出现安全点漂移。</li><li>可用 -XX:+PrintSafepointStatistics 等诊断长时间安全点。</li></ul>'},
+ {id:'monitor',x:578,y:250,w:176,h:86,ico:'📊',nm:'监控与诊断',sub:'jstat·jcmd·JFR·GC 日志',
+  info:'<ul><li>jps/jcmd 查看进程与参数，jstat 看分区使用率与 GC 统计，jstack 看线程栈。</li><li>JFR 低开销录制分配、GC、锁与线程事件；-Xlog:gc* 输出详细 GC 日志。</li><li>堆直方图/堆转储可定位内存泄漏，但可能触发 STW 并产生大文件。</li></ul>'},
+ {id:'region',x:792,y:250,w:188,h:86,ico:'🗂️',nm:'G1 Region / 记忆集',sub:'等大分区·卡表·SATB',
+  info:'<ul><li>G1 把堆划分为等大 Region，角色可动态切换为 Eden/Survivor/Old/Humongous。</li><li>记忆集（Remembered Set）与卡表记录跨 Region 引用，避免全堆扫描。</li><li>并发标记用 SATB 保证快照正确性；Mixed GC 优先回收垃圾最多的 Region。</li></ul>'},
+ {id:'resp',x:200,y:392,w:170,h:80,ico:'✅',nm:'吞吐 / 响应',sub:'TPS·P99·超时',
+  info:'<ul><li>吞吐=有效业务时间/总时间；GC 停顿与并发开销都会降低有效吞吐。</li><li>平均 RT 可能掩盖长尾，应重点看 P99/P999、超时率与线程池队列。</li><li>低延迟与高吞吐需要按 SLA、CPU 余量和堆大小权衡。</li></ul>'},
+ {id:'pause',x:410,y:392,w:128,h:80,ico:'⏸️',nm:'STW 停顿',sub:'Pause Young / Full',
+  info:'<ul><li>YGC 停顿通常为毫秒级；Full GC 可能达到数百毫秒甚至秒级。</li><li>ZGC 与分代 Shenandoah 把大部分工作并发化，STW 通常在 1ms 或数毫秒内。</li><li>停顿目标（如 MaxGCPauseMillis）是目标而非硬保证。</li></ul>'},
+ {id:'dump',x:578,y:392,w:176,h:80,ico:'🧾',nm:'堆转储 / 线程栈',sub:'heap dump·histogram',
+  info:'<ul><li>jcmd GC.heap_dump、jmap -dump 生成堆快照；GC.class_histogram 看实例与字节占用。</li><li>jstack 输出线程栈，用于死锁、线程池耗尽与阻塞排查。</li><li>这些操作可能 STW、占用磁盘与带宽，生产需授权、低峰与回滚预案。</li></ul>'}
+];
+const JVM_EDGES=[
+ {id:'e1',d:'M170,83 L200,82'},
+ {id:'e2',d:'M370,82 L410,76'},
+ {id:'e3',d:'M474,116 L474,132'},
+ {id:'e4',d:'M538,172 L560,172 L560,111 L578,111'},
+ {id:'e5',d:'M285,134 L285,250'},
+ {id:'e6',d:'M666,186 L666,216 L312,216 L312,250'},
+ {id:'e7',d:'M370,293 L410,293'},
+ {id:'e8',d:'M410,272 L185,272 L185,126'},
+ {id:'e9',d:'M285,336 L285,392'},
+ {id:'e10',d:'M474,336 L474,392'},
+ {id:'e11',d:'M640,250 L640,186'},
+ {id:'e12',d:'M95,40 L95,16 L886,16 L886,36'},
+ {id:'e13',d:'M140,126 L140,232 L886,232 L886,206'},
+ {id:'e14',d:'M666,336 L666,392'},
+ {id:'e15',d:'M792,280 L772,280 L772,186 L754,186'}
+];
+const JVM={
+ key:'jvm',
+ title:'JVM 垃圾回收工作流与调优手册（G1 / ZGC / Shenandoah）',
+ subtitle:'从对象分配、YGC、晋升、Full GC 到并发标记与低停顿收集器；含 jstat/jcmd/JFR 命令、瓶颈可控点、吞吐-停顿曲线与可调参沙盘。版本事实基于 JDK 25 LTS，生产请以实际 JDK 发行版与压测为准。',
+ topoTitle:'JVM 内存分区与 GC 工作流（点击节点查看职责）',
+ msgTitle:'GC 事件 / 诊断命令',
+ stateTitle:'JVM 运行时指标（教学模拟）',
+ legend:'<span><i></i>分配 / 回收动作</span><span><i class="resp"></i>返回 / 影响</span><span><i class="off"></i>未激活</span>',
+ downloadName:'银行JVM垃圾回收与调优手册.html',
+ phases:['运行时数据区与对象分配','年轻代与 Minor GC','晋升、老年代与 Full GC','G1：分区与并发标记','低停顿：ZGC / Shenandoah','监控、日志与诊断命令','性能瓶颈可控点与参数','调参沙盘与生产变更手册'],
+ init:{heap:'8.0 GB',eden:'—',surv:'—',old:'—',meta:'—',alloc:'—',ygc:'0 次 / 0 ms',fgc:'0 次 / 0 ms',pause:'—',tps:'95%',overhead:'<1%',event:'JVM 启动，等待请求'},
+ stateOrder:['heap','eden','surv','old','meta','alloc','ygc','fgc','pause','tps','overhead','event'],
+ stateLabels:{heap:'堆总量/使用',eden:'Eden',surv:'Survivor',old:'老年代',meta:'元空间',alloc:'分配速率',ygc:'YGC 次数/耗时',fgc:'FGC 次数/耗时',pause:'本次停顿',tps:'相对吞吐',overhead:'GC 开销',event:'当前事件'},
+ wide:['event'],
+ nodes:JVM_NODES,edges:JVM_EDGES,
+ series:{
+  tps:[95,95,94,94,88,93,90,55,48,94,93,80,90,89,94,94,94,93,93,92,93,94,94,94],
+  pause:[0,0,0,0,12,0,0,180,320,0,0,40,0.8,6,0,0,0,0,0,0,0,0,0,0],
+  marks:[{i:4,label:'YGC',off:0},{i:7,label:'Full GC',off:0},{i:11,label:'Mixed GC',off:0},{i:12,label:'ZGC',off:14}]
+ },
+ steps:[
+ {ph:0,t:'JVM 运行时数据区：堆、元空间、栈与直接内存',d:'JVM 内存分为线程私有（程序计数器、虚拟机栈、本地方法栈）与线程共享（堆、方法区/元空间）。对象主要分配在堆；类元数据在元空间（本地内存）；NIO 的 DirectByteBuffer 使用堆外直接内存，不受 -Xmx 限制，但受 -XX:MaxDirectMemorySize 与容器内存约束。',nodes:['tpool','eden','old','meta','direct'],edges:[{id:'e12',dir:'req'},{id:'e13',dir:'req'}],state:{heap:'8.0 GB',meta:'约 180 MB',event:'类加载与对象分配准备'},branch:'元空间、直接内存都在堆外，只看 -Xmx 会漏掉容器 OOM（进程被 SIGKILL，可能没有 Java OOM 堆栈）。容器需同时限制堆、元空间、直接内存、JIT 代码缓存与线程栈。'},
+ {ph:0,t:'对象分配与 TLAB：先在 Eden，减少锁竞争',d:'新对象通常在 Eden 分配；每个线程有 TLAB（Thread Local Allocation Buffer），在自己的缓冲区内分配无需 CAS。TLAB 耗尽后再走全局分配。逃逸分析与标量替换可让部分对象在栈上分配或被拆解，降低堆压力。',nodes:['tpool','eden'],edges:[{id:'e1',dir:'req'}],state:{eden:'210 MB / 1.0 GB',alloc:'500 MB/s',event:'TLAB 分配中'},branch:'大对象（超大 byte[]、集合等）可能直接进入老年代；G1 中超大对象作为 Humongous 对象处理，其分配与回收有特殊规则。'},
+ {ph:0,t:'Eden 满触发 Minor GC：分配速率决定频率',d:'当 Eden 与一个 Survivor 空间不足时触发年轻代 GC（YGC/Minor GC）。分配速率越高、新生代越小，YGC 越频繁。GC 频率与单次停顿要分开看：频率高不一定停顿长，但会累积 CPU 开销。',nodes:['eden','gc'],edges:[{id:'e5',dir:'req'}],tone:'warn',state:{eden:'960 MB / 1.0 GB',alloc:'500 MB/s',ygc:'1 次 / 12 ms',pause:'12 ms',tps:'88%',overhead:'1.2%',event:'Allocation Failure，触发 YGC'},branch:'GC 日志中 “Allocation Failure” 表示因分配失败触发；若出现 To-space Exhausted、晋升失败或 Evacuation Failure，说明 Survivor/老年代或空闲 Region 紧张。'},
+ {ph:1,t:'可达性分析：GC Roots 之外的对象被回收',d:'GC 从 GC Roots（虚拟机栈引用、静态变量、常量、JNI 引用等）出发做可达性分析，不可达对象成为回收候选。注意：不可达不等于立即回收，还可能经过 finalize（不建议依赖该机制）。',nodes:['gc','eden','s0','s1'],edges:[{id:'e5',dir:'req'}],state:{event:'标记存活对象（GC Roots 可达性）'}},
+ {ph:1,t:'复制算法：Eden + 一个 Survivor 复制到另一个',d:'YGC 采用复制算法：把 Eden 与在用 Survivor 中的存活对象复制到另一个空 Survivor，然后清空原空间。存活对象少、复制成本低，但需要一块备用 Survivor，且对象要移动。',nodes:['eden','s0','s1','gc'],edges:[{id:'e2',dir:'req'},{id:'e3',dir:'req'}],state:{eden:'0 MB',surv:'S1 180 MB',ygc:'2 次 / 24 ms',pause:'12 ms',tps:'93%',event:'复制存活对象到 S1'},branch:'S0/S1 始终有一个为空（From/To 轮换）。若 Survivor 放不下存活对象，会直接晋升老年代（晋升失败/分配担保）。'},
+ {ph:1,t:'年龄阈值与晋升：熬过多次 GC 进入老年代',d:'对象每熬过一次 YGC 年龄 +1，达到晋升阈值（默认约 15，可用 -XX:MaxTenuringThreshold 调整）进入老年代；大对象、动态年龄判断、Survivor 放不下也会提前晋升。老年代存放长期存活对象与大对象。',nodes:['s1','old'],edges:[{id:'e4',dir:'req'}],state:{old:'1.6 GB / 5.6 GB',surv:'S0 120 MB',event:'达到年龄阈值，晋升老年代'}},
+ {ph:2,t:'老年代回收：标记-整理，停顿通常更长',d:'老年代空间不足、晋升失败、显式 System.gc() 等可能触发 Major/Full GC。传统收集器对老年代做标记-整理（或标记-清除后压缩），存活对象多、堆大时停顿明显高于 YGC。',nodes:['old','gc','safe'],edges:[{id:'e6',dir:'req'},{id:'e7',dir:'req'}],tone:'bad',state:{old:'5.2 GB / 5.6 GB',fgc:'1 次 / 180 ms',pause:'180 ms',tps:'55%',overhead:'6.5%',event:'老年代不足，Full GC（STW）'},branch:{type:'red',text:'Full GC 是线上常见长停顿来源。先看 GC 日志原因（Allocation Failure / Metadata GC Threshold / System.gc / Evacuation Failure），不要只靠盲目调大堆解决。'}},
+ {ph:2,t:'Full GC 的常见诱因',d:'常见原因：老年代空间不足或碎片、晋升失败/分配担保失败、元空间不足（Metadata GC Threshold）、显式 System.gc()、大对象/Humongous 分配、内存泄漏导致存活集持续增长。不同原因的治理手段完全不同。',nodes:['old','meta','gc'],edges:[{id:'e6',dir:'req'},{id:'e11',dir:'req'}],tone:'bad',state:{meta:'260 MB / 256 MB',fgc:'2 次 / 320 ms',pause:'320 ms',tps:'48%',event:'Metadata GC Threshold'},branch:'元空间默认受本地内存限制；频繁类加载（动态代理、脚本、热部署）可能触发元空间 GC。可设 -XX:MetaspaceSize / -XX:MaxMetaspaceSize 并观察类加载与卸载。'},
+ {ph:2,t:'停顿与吞吐的权衡：STW 期间请求排队',d:'STW（Stop-The-World）期间所有业务线程暂停，请求在 TCP/线程池队列中等待，表现为 RT 飙升、超时、连接堆积。吞吐 = 有效业务时间 / 总时间；降低停顿往往以增加并发标记/复制的 CPU 开销为代价，需要按 SLA 取舍。',nodes:['safe','resp','pause','tpool'],edges:[{id:'e8',dir:'resp'},{id:'e9',dir:'req'},{id:'e10',dir:'req'}],tone:'warn',state:{pause:'180 ms',tps:'62%',event:'STW：业务线程暂停，请求排队'},branch:'关注 P99/P999 与超时，而不只是平均 RT。一次长停顿可能让线程池队列、下游连接与熔断连锁放大。'},
+ {ph:3,t:'G1：把堆划分为等大 Region',d:'G1（Garbage First）将堆划分为多个等大 Region（通常 1–32MB，随堆大小变化），每个 Region 可扮演 Eden/Survivor/Old/Humongous。G1 不固定物理分代边界，而是按“垃圾最多、回收收益最高”优先回收。JDK 25 中 G1 仍是服务器默认收集器（小堆或单核环境可能回退 Serial）。',nodes:['region','old','eden'],edges:[{id:'e15',dir:'req'}],state:{heap:'8.0 GB',event:'G1 Region 分区，可预测停顿'}},
+ {ph:3,t:'并发标记周期：初始标记、并发标记、最终标记',d:'G1 标记周期：初始标记（STW，标记 GC Roots 直接引用）→ 并发标记（与业务线程并发，用 SATB 快照保证正确性）→ 最终标记（STW，处理 SATB 缓冲）→ 清理。卡表与记忆集（Remembered Set）记录跨 Region 引用，避免全堆扫描。',nodes:['gc','region','safe'],edges:[{id:'e7',dir:'req'}],state:{overhead:'4.5%',event:'并发标记中（业务不暂停）'},branch:'并发标记占用 CPU；若标记速度跟不上分配，可能退化为 STW 的混合回收甚至 Full GC。关注 -XX:InitiatingHeapOccupancyPercent（IHOP）。'},
+ {ph:3,t:'Mixed GC 与疏散：按停顿目标回收',d:'并发标记后 G1 进行 Mixed GC，回收含垃圾最多的年轻代与部分老年代 Region，把存活对象复制到空闲 Region（疏散）。-XX:MaxGCPauseMillis 是停顿目标（默认 200ms），G1 据此选择回收 Region 数量；它是目标而非硬保证。',nodes:['region','gc','safe','resp'],edges:[{id:'e15',dir:'req'},{id:'e9',dir:'req'}],tone:'warn',state:{pause:'40 ms',tps:'80%',ygc:'5 次 / 60 ms',event:'Mixed GC 疏散存活对象'},branch:'若出现 Evacuation Failure / 晋升失败，说明没有足够空闲 Region 容纳存活对象，可能触发 Full GC。常见对策：增大堆、降低 IHOP 提前标记、调整 Region 大小、减少大对象。'},
+ {ph:4,t:'ZGC：并发标记与并发转移，停顿与堆大小无关',d:'ZGC 采用着色指针、读屏障与并发标记/转移，几乎所有工作并发执行，STW 停顿通常低于 1ms，且不随堆增大而线性增长，适合大堆、低延迟场景。JDK 23 起 ZGC 默认分代（Generational ZGC），JDK 24 移除了非分代模式。代价是更高的 CPU/内存开销与一定吞吐损失。',nodes:['gc','safe','resp','old'],edges:[{id:'e7',dir:'req'},{id:'e9',dir:'req'}],state:{pause:'0.8 ms',tps:'90%',overhead:'10%',event:'ZGC 并发转移，STW <1ms'},branch:'ZGC 不是“免费”：并发阶段需要额外 CPU 与内存带宽，吞吐可能低于 G1/Parallel。是否选用取决于 SLA、堆大小、CPU 余量与 JDK 版本。'},
+ {ph:4,t:'Shenandoah：并发压缩，JDK 25 分代转正',d:'Shenandoah 通过 Brooks 转发指针实现并发标记与并发压缩，停顿与堆大小关系较弱。JDK 25（JEP 521）将分代 Shenandoah 从实验特性转为产品特性，但默认仍是单代模式；Oracle JDK 构建不包含 Shenandoah，需使用 OpenJDK 等发行版。',nodes:['gc','old','safe'],edges:[{id:'e6',dir:'req'},{id:'e7',dir:'req'}],state:{pause:'6 ms',tps:'89%',overhead:'13%',event:'Shenandoah 并发压缩'},branch:'选型前确认 JDK 发行版是否包含该收集器、是否支持分代模式，以及与当前框架、原生库的兼容性。'},
+ {ph:4,t:'选型：吞吐优先、可预测停顿、低延迟',d:'Parallel 适合批处理、离线计算等吞吐优先、可接受较长停顿的场景；G1 是通用默认，适合多数在线服务；ZGC/Shenandoah 适合大堆、严格 P99 延迟的服务。没有“最好”，只有与 SLA、堆大小、CPU、JDK 版本和运维能力匹配的选择。',nodes:['region','gc','resp'],edges:[{id:'e9',dir:'req'}],state:{event:'按 SLA 与资源选型'},branch:'不要只看平均停顿：用压测对比 P99/P999、GC 频率、CPU 开销、吞吐与内存占用，再决定是否更换收集器。'},
+ {ph:5,t:'进程与 JVM 参数：jps / jcmd',d:'先确认进程与实际生效参数。jps -l 列出 Java 进程；jcmd <pid> VM.flags 查看启动参数，VM.system_properties 查看系统属性，GC.heap_info 查看堆分代与容量。',nodes:['monitor'],edges:[{id:'e11',dir:'req'}],term:{title:'诊断终端 · 进程与参数',lines:[['c','jps -l'],['o','12345  bank-app.jar'],['c','jcmd 12345 VM.flags'],['o','-XX:+UseG1GC -Xms8g -Xmx8g -XX:MaxGCPauseMillis=100 ...'],['c','jcmd 12345 GC.heap_info'],['o','G1 Heap: 8192MB ... region size 4096KB ...']]},branch:'jcmd 是 JDK 自带诊断工具，比 jinfo 更推荐；生产执行前确认权限，以及是否会触发安全点或短暂停顿。'},
+ {ph:5,t:'实时 GC 统计：jstat -gcutil / -gccause',d:'jstat -gcutil <pid> 1s 每秒输出各区域使用率与 YGC/FGC 次数、耗时；-gccause 额外给出最近一次 GC 原因。重点看 O（老年代）、M（元空间）、YGC/YGCT、FGC/FGCT 与 LGCC/GCC 原因。',nodes:['monitor','old','eden'],edges:[{id:'e11',dir:'req'}],term:{title:'诊断终端 · jstat',lines:[['c','jstat -gcutil 12345 1000'],['o','  S0     S1     E      O      M     CCS    YGC YGCT    FGC FGCT     GCT'],['o','  0.00  87.32  62.10  78.45  91.20  88.00   42  1.820     2  0.360   2.180'],['c','jstat -gccause 12345 1000'],['o','... LGCC: Allocation Failure  GCC: Metadata GC Threshold']]},branch:'FGC 次数持续增长、FGCT 累积快，或 O/M 使用率长期高位，是需要深入排查的信号。jstat 是采样快照，不能替代 GC 日志。'},
+ {ph:5,t:'堆直方图、堆转储与线程栈',d:'jcmd <pid> GC.class_histogram 查看实例数与占用；jcmd <pid> GC.heap_dump 生成堆转储（或 jmap -dump:live）；jstack <pid> 打印线程栈，排查死锁、线程池耗尽与阻塞。',nodes:['monitor','dump'],edges:[{id:'e14',dir:'req'}],term:{title:'诊断终端 · 堆与线程',lines:[['c','jcmd 12345 GC.class_histogram | head -30'],['o',' num     #instances         #bytes  class name'],['o','  1:      12000000      480000000  [B'],['c','jcmd 12345 GC.heap_dump /data/dump.hprof'],['o','Heap dump file created'],['c','jstack -l 12345 > /data/stack.txt']]},branch:{type:'red',text:'heap_dump 与 jmap -dump 可能触发 STW 且文件很大，生产应在低峰、确认磁盘空间与授权后执行；优先用 JFR 或在线分析，避免在核心交易高峰直接 dump。'}},
+ {ph:5,t:'GC 日志与 JFR：可追溯的证据链',d:'JDK 9+ 统一日志：-Xlog:gc*:file=/var/log/gc.log:time,uptime,level,tags:filecount=10,filesize=100M。JFR 用 jcmd JFR.start 录制，可低开销记录 GC、分配、锁、线程与对象统计。解读 Pause Young (Allocation Failure)、Pause Full (Metadata GC Threshold)、Evacuation Failure 等原因。',nodes:['monitor','gc'],edges:[{id:'e11',dir:'req'}],term:{title:'JVM 启动参数 / GC 日志',lines:[['c','-Xlog:gc*:file=/var/log/gc-%t.log:time,uptime,level,tags:filecount=10,filesize=100M'],['o','[0.012s][info][gc] Using G1'],['o','[12.345s][info][gc,pause] Pause Young (Allocation Failure) 1200M->320M(8192M) 12.4ms'],['o','[88.012s][warn][gc] Pause Full (Metadata GC Threshold) 5600M->5200M 180.2ms'],['c','jcmd 12345 JFR.start name=prof duration=10m filename=/data/jfr.jfr']]},branch:'GC 日志应长期留存并接入监控；JFR 开销通常较低但仍需在生产验证。不要只看“有没有 Full GC”，要看原因、频率、停顿与回收效果。'},
+ {ph:6,t:'堆、元空间与容器内存：避免 OOMKilled',d:'-Xms 与 -Xmx 设为相同值可避免运行时动态扩缩带来的抖动；容器中用 -XX:MaxRAMPercentage（如 70–75%）按容器限额设置，而非写死物理内存。同时为元空间、直接内存、JIT 代码缓存、线程栈与 JVM 自身开销预留空间。',nodes:['old','meta','direct'],edges:[{id:'e11',dir:'req'},{id:'e13',dir:'req'}],state:{heap:'8.0 GB',meta:'256 MB',event:'堆外内存与容器限额核对'},branch:'容器内存 limit 小于 JVM 实际提交内存时，可能被 OOMKilled（进程被 SIGKILL，不一定有 Java OOM 堆栈）。用容器监控与事件/dmesg 确认。'},
+ {ph:6,t:'停顿、频率与并发线程：G1 关键参数',d:'常用可控点：-XX:MaxGCPauseMillis（停顿目标）、-XX:G1HeapRegionSize（Region 大小）、-XX:InitiatingHeapOccupancyPercent（并发标记触发阈值，默认 45）、-XX:ConcGCThreads/ParallelGCThreads、-XX:MaxTenuringThreshold、-XX:G1MixedGCLiveThresholdPercent。参数应基于压测与日志，避免一次改多个。',nodes:['region','gc','safe'],edges:[{id:'e7',dir:'req'}],term:{title:'G1 常用参数（示例，需按环境验证）',lines:[['c','-XX:+UseG1GC -Xms8g -Xmx8g'],['c','-XX:MaxGCPauseMillis=100'],['c','-XX:InitiatingHeapOccupancyPercent=35'],['c','-XX:G1HeapRegionSize=4m'],['c','-XX:ConcGCThreads=4 -XX:ParallelGCThreads=16'],['c','-XX:+UseStringDeduplication']]},branch:'MaxGCPauseMillis 是目标而非保证；设得过小会导致更频繁的 GC、更高 CPU 开销甚至 Evacuation Failure。IHOP 过低会提前标记、增加开销，过高则可能来不及回收。'},
+ {ph:6,t:'代码与容量治理：降低分配速率与内存泄漏',d:'GC 优化的最高杠杆常在业务侧：对象池/复用、避免循环内大量临时对象与自动装箱、控制缓存上限与生命周期、避免大对象与集合无界增长、用批量/异步/背压削峰、修复静态集合/ThreadLocal/监听器导致的泄漏。用 JFR 分配采样与堆直方图定位热点。',nodes:['tpool','eden','old','dump'],edges:[{id:'e1',dir:'req'},{id:'e4',dir:'req'},{id:'e14',dir:'req'}],state:{alloc:'320 MB/s',event:'降低分配速率、治理泄漏'},branch:'调参不能替代内存泄漏与无界缓存治理。若老年代随时间单调增长且 Full GC 后不下降，优先怀疑泄漏，而不是继续加大堆。'},
+ {ph:7,t:'调参沙盘：拖动滑块看停顿、频率与吞吐趋势',d:'下方沙盘用简化模型估算不同收集器、堆大小、停顿目标、分配速率与 CPU 核数下的单次停顿、GC 频率、开销占比与有效吞吐，并绘制模拟吞吐曲线。它只用于理解趋势与参数权衡，不能替代真实压测。',nodes:['region','gc','resp'],edges:[{id:'e9',dir:'req'}],state:{heap:'8.0 GB',alloc:'200 MB/s',pause:'90 ms',tps:'87 %',overhead:'9.1 %',event:'参数处于可接受区间，最终以压测、GC 日志与 P99 为准'},branch:'模型假设：可回收量≈堆×新生代比例×可回收比例，GC 间隔=可回收量/分配速率；Eden/Survivor/老年代按新生代比例（G1/Parallel 约 35%、ZGC 约 30%）与 8:1:1 估算容量，YGC 为估算频率与单次停顿，FGC 仅给风险等级而非精确次数；元空间、直接内存不随 -Xmx 变化。停顿与并发开销为经验量级，真实值受存活集、对象大小、CPU、NUMA、JIT 与业务波动影响。'},
+ {ph:7,t:'生产变更手册：基线、灰度、回滚与告警',d:'每次变更前记录基线（YGC/FGC 频率、停顿 P99、吞吐、CPU、内存），在预发/压测复现，灰度发布并观察 GC 日志与 APM；保留回滚参数与旧版本。设置 GC 停顿、FGC 频率、堆/元空间使用率、OOMKilled、线程池队列等告警阈值，明确值班与升级路径。',nodes:['monitor','resp','dump'],edges:[{id:'e11',dir:'req'},{id:'e14',dir:'req'}],state:{heap:'记录当前 -Xms/-Xmx',eden:'记录容量/使用',surv:'记录 S0/S1',old:'记录容量/使用',meta:'记录 Metaspace',alloc:'记录分配速率',ygc:'记录频率/单次耗时',fgc:'记录次数/原因',pause:'记录 P99/P999',tps:'对比基线',overhead:'GC 时间占比',event:'变更窗口 + 灰度 + 可回滚'},term:{title:'变更前基线 / 备份 / 灰度观察 / 回滚（pid 与路径按实际替换）',lines:[['c','# 1) 变更前基线：低峰采集，留存 GC 频率、停顿、堆与线程池'],['c','jps -l'],['c','jstat -gcutil 12345 1000 10 > /data/gc-baseline.log'],['c','jcmd 12345 VM.flags > /data/vmflags.before.txt'],['c','jcmd 12345 GC.heap_info > /data/heapinfo.before.txt'],['c','# 2) 备份当前启动参数与配置（回滚依据）'],['c','cp /etc/sysconfig/bank-app.env /data/bank-app.env.bak.$(date +%Y%m%d%H%M)'],['c','# 3) 灰度后观察 GC 日志、停顿、堆使用与线程池队列'],['c','tail -f /var/log/gc.log'],['c','jstat -gcutil 12345 1000 30'],['c','# 4) 异常回滚：恢复备份参数并按发布流程滚动重启'],['cmt','# cp /data/bank-app.env.bak.<时间戳> /etc/sysconfig/bank-app.env && 滚动重启']]},branch:{type:'red',text:'生产 JVM 参数变更属于高风险变更：需授权、变更窗口、双人复核、配置备份与回滚预案；禁止在交易高峰直接 dump 或用频繁 Full GC 验证。'}}
+ ]
+};
+
+/* 吞吐-停顿双轴曲线（步骤图与沙盘共用） */
+function drawDual(svg,tps,pause,marks,opt){
+  opt=opt||{};
+  const W=960,H=opt.H||210,L=46,R=48,T=26,B=28;
+  const n=opt.n||tps.length;
+  const plotW=W-L-R,plotH=H-T-B,yMaxP=opt.yMaxP||200;
+  const x=i=>L+(n<=1?0:i*plotW/(n-1));
+  const yT=v=>T+plotH*(1-Math.max(0,Math.min(100,v))/100);
+  const yP=v=>T+plotH*(1-Math.max(0,Math.min(yMaxP,v))/yMaxP);
+  let h='';
+  [0,25,50,75,100].forEach(g=>{const yy=yT(g);h+=`<line x1="${L}" y1="${yy}" x2="${W-R}" y2="${yy}" stroke="#e3eeea" stroke-width="1"/>`;h+=`<text x="${L-8}" y="${yy+4}" text-anchor="end" font-size="10.5" fill="#7a8f88">${g}</text>`;});
+  [0,yMaxP/2,yMaxP].forEach(g=>{const yy=yP(g);h+=`<text x="${W-R+8}" y="${yy+4}" font-size="10.5" fill="#e11d48">${Math.round(g)}</text>`;});
+  for(let i=0;i<n;i+=2){h+=`<text x="${x(i)}" y="${H-8}" text-anchor="middle" font-size="10" fill="#93a79f">${i+1}</text>`;}
+  const bw=Math.max(2,plotW/n*0.5);
+  pause.forEach((p,i)=>{if(p>0){const bh=plotH*Math.min(p,yMaxP)/yMaxP;h+=`<rect x="${x(i)-bw/2}" y="${T+plotH-bh}" width="${bw}" height="${bh}" rx="1" fill="rgba(225,29,72,.45)"/>`;}});
+  if(tps.length){
+    let d=`M ${x(0)} ${yT(tps[0])}`;
+    for(let i=1;i<tps.length;i++)d+=` L ${x(i)} ${yT(tps[i])}`;
+    const area=d+` L ${x(tps.length-1)} ${T+plotH} L ${x(0)} ${T+plotH} Z`;
+    h+=`<path d="${area}" fill="rgba(13,148,136,.12)"/>`;
+    h+=`<path d="${d}" fill="none" stroke="#0d9488" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+    tps.forEach((v,i)=>{const last=i===tps.length-1;h+=`<circle cx="${x(i)}" cy="${yT(v)}" r="${last?4.5:2.2}" fill="${last?'#0d9488':'#ffffff'}" stroke="#0d9488" stroke-width="1.4"/>`;});
+    const lv=tps[tps.length-1];
+    h+=`<text x="${x(tps.length-1)}" y="${yT(lv)-9}" text-anchor="middle" font-size="11" font-weight="700" fill="#0f766e">${Math.round(lv)}%</text>`;
+  }
+  (marks||[]).forEach(m=>{if(m.i>=n)return;const xx=x(m.i);h+=`<line x1="${xx}" y1="${T}" x2="${xx}" y2="${T+plotH}" stroke="${m.color||'#d97706'}" stroke-width="1.2" stroke-dasharray="3 3" opacity=".55"/>`;if(m.label){h+=`<text x="${xx}" y="${T-8-(m.off||0)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${m.color||'#b45309'}">${m.label}</text>`;}});
+  svg.innerHTML=h;
+}
+function renderGcChart(cur){
+  const sc=SC.series; if(!sc)return;
+  const n=sc.tps.length;
+  drawDual($('#gcSvg'),sc.tps.slice(0,cur+1),sc.pause.slice(0,cur+1),sc.marks.filter(m=>m.i<=cur),{H:210,n,yMaxP:340});
+}
+
+/* 调参沙盘：教学估算，非真实预测 */
+let labBound=false, labTouched=false;
+function initLab(){
+  if(!labBound){
+    ['labAlgo','labHeap','labPause','labAlloc','labCores'].forEach(id=>{const el=$('#'+id);if(el)el.addEventListener('input',()=>{labTouched=true;calcLab(true);});});
+    labBound=true;
+  }
+  calcLab();
+}
+function calcLab(fromUser){
+  const algo=$('#labAlgo').value;
+  const heap=+$('#labHeap').value, target=+$('#labPause').value, alloc=+$('#labAlloc').value, cores=+$('#labCores').value;
+  $('#lvHeap').textContent=heap+' GB';
+  $('#lvPause').textContent=target+' ms';
+  $('#lvAlloc').textContent=alloc+' MB/s';
+  $('#lvCores').textContent=cores;
+  const genFrac=algo==='zgc'?0.30:0.35;
+  const reclaimMB=heap*1024*genFrac*0.6;
+  const interval=reclaimMB/alloc;
+  const freq=60/interval;
+  let stw,conc,desc;
+  if(algo==='parallel'){stw=25+heap*22;conc=1.5;desc='Parallel 以吞吐优先，STW 随堆与存活集增大；大堆、低延迟场景需谨慎。';}
+  else if(algo==='g1'){stw=Math.min(target*1.15,18+heap*9);conc=4+Math.min(4,cores/8);desc='G1 按停顿目标选择回收 Region；实际停顿可能超过目标，需结合 IHOP、Region 大小与存活集调优。';}
+  else if(algo==='zgc'){stw=0.8;conc=10;desc='ZGC 停顿与堆大小基本无关（通常 <1ms），但并发标记/转移占用 CPU 与内存带宽，吞吐略降。';}
+  else{stw=6;conc=13;desc='Shenandoah 并发压缩、停顿较低；需确认 JDK 发行版支持，JDK 25 分代已转正但默认仍为单代。';}
+  // 核数不足时，并发标记/回收对业务线程的挤占放大（以 6 核为基准）
+  const corePressure=Math.max(1,6/cores);
+  conc=conc*corePressure;
+  const stwRatio=freq*stw/60000;
+  const overhead=Math.min(60,stwRatio*100+conc);
+  const tps=Math.max(35,Math.min(98,96-overhead*1.05));
+  $('#mPause').textContent=(stw<1?stw.toFixed(1):Math.round(stw))+' ms';
+  $('#mFreq').textContent=freq.toFixed(1)+' 次/分';
+  $('#mOver').textContent=overhead.toFixed(1)+' %';
+  $('#mTps').textContent=Math.round(tps)+' %';
+  // 容量派生：新生代按 genFrac 估算，Eden:S0:S1=8:1:1，其余为老年代
+  const youngMB=heap*1024*genFrac;
+  const edenMB=youngMB*0.8, survMB=youngMB*0.1, oldMB=heap*1024-youngMB;
+  // 单次年轻代停顿（经验量级，通常小于混合/Full GC）
+  let ystw;
+  if(algo==='parallel') ystw=6+heap*1.0;
+  else if(algo==='g1') ystw=Math.min(target*0.5,5+heap*0.5);
+  else if(algo==='zgc') ystw=0.4;
+  else ystw=1.5;
+  // 风险等级：分代收集器看 Full GC/晋升失败；并发收集器看“分配是否快于回收”
+  const isConcurrent=(algo==='zgc'||algo==='shen');
+  let fgcRisk='低', fgcText;
+  if(isConcurrent){
+    if(freq>20||cores<4) fgcRisk='高';
+    else if(freq>12||cores<8) fgcRisk='中';
+    fgcText=fgcRisk==='低'?'无传统 Full GC':'并发回收压力'+fgcRisk+'（可能分配停顿）';
+  }else{
+    if(stw>target*1.6||freq>20) fgcRisk='高';
+    else if(freq>12||(algo==='parallel'&&heap<=4)||stw>target*1.2) fgcRisk='中';
+    fgcText='风险'+fgcRisk+'（看 GC 日志）';
+  }
+  // 当前事件（取最高优先级的一条）
+  let ev;
+  if(!isConcurrent&&fgcRisk==='高') ev='⚠ 停顿/晋升压力偏高，Full GC 风险高：优先排查晋升失败、大对象与老年代占用';
+  else if(isConcurrent&&fgcRisk==='高') ev='⚠ 分配速率接近或超过并发回收能力，可能出现分配停顿/超时：降低分配、扩容或调并发线程';
+  else if(freq>12) ev='GC 偏频繁（≈'+freq.toFixed(1)+' 次/分）：可增大新生代/堆、降低分配速率或复用对象';
+  else if(stw>200) ev='单次停顿过长：评估 G1 目标/Region 或 ZGC、Shenandoah';
+  else if(isConcurrent) ev=cores<8?'低停顿但并发线程受核数限制，CPU 挤占明显：建议扩容或调小并发线程数':'低停顿模式：STW 小，注意并发标记/转移的 CPU 与带宽开销';
+  else ev='参数处于可接受区间，最终以压测、GC 日志与 P99 为准';
+  const tips=[];
+  if(freq>12)tips.push('GC 频率偏高：可增大新生代/堆、降低分配速率或复用对象。');
+  if(stw>200)tips.push('单次停顿偏大：检查大对象、晋升失败、元空间/Full GC 原因，必要时换低停顿收集器。');
+  if(fgcRisk!=='低')tips.push(isConcurrent?'并发回收压力'+fgcRisk+'：关注分配速率、核数与并发线程，避免分配停顿；ZGC/Shenandoah 无传统 Full GC。':'Full GC 风险'+fgcRisk+'：检查晋升失败、老年代占用、大对象与元空间，必要时提前 IHOP 或更换收集器。');
+  if(algo==='parallel'&&heap>=16)tips.push('大堆 + Parallel 易出现长 STW，在线低延迟服务建议评估 G1/ZGC。');
+  if(conc>8&&cores<8)tips.push('并发开销较高而 CPU 核数偏少，可能挤占业务线程，建议扩容或调整并发线程数。');
+  if(interval>60)tips.push('GC 间隔较长，注意老年代持续增长与内存泄漏，而非只看瞬时停顿。');
+  $('#labAdvice').innerHTML='<b>趋势解读：</b>'+desc+(tips.length?'<br><b>建议：</b>'+tips.join(' '):'');
+  const N=40;
+  const period=Math.max(1,Math.round(interval));
+  const depth=Math.max(1.5,Math.min(55,stw/(interval*1000)*100*1.2));
+  const base=96-conc*0.5;
+  const tpsArr=[],pauseArr=[];
+  for(let i=0;i<N;i++){
+    let v=base+Math.sin(i/3)*0.6;
+    if(i%period===0){v-=depth;pauseArr.push(stw);}else pauseArr.push(0);
+    tpsArr.push(Math.max(20,Math.min(98,v)));
+  }
+  drawDual($('#labSvg'),tpsArr,pauseArr,[],{H:150,n:N,yMaxP:Math.max(20,stw*1.2)});
+  // 同步右侧状态卡：
+  //  - 用户主动拖动/切换：数值与事件都更新
+  //  - 进入沙盘步(22)：刷新数值
+  //  - 已手动调参后播放/步进：持续用当前参数估算，不被脚本静态值覆盖（手册步23保留基线占位）
+  if(SC.key==='jvm'){
+    const set=(k,v)=>{const el=document.querySelector(`#pState .val[data-k="${k}"]`);if(el)el.textContent=v;};
+    const refreshNum=fromUser||cur===22||(labTouched&&cur!==23);
+    if(refreshNum){
+      set('heap',heap.toFixed(1)+' GB（容量）');
+      set('eden',Math.round(edenMB)+' MB（容量）');
+      set('surv','各 '+Math.round(survMB)+' MB');
+      set('old',(oldMB/1024).toFixed(1)+' GB（容量）');
+      set('meta','按 MetaspaceSize/类加载，不随 -Xmx 变');
+      set('alloc',alloc.toFixed(0)+' MB/s');
+      set('ygc','≈'+freq.toFixed(1)+' 次/分 · '+(ystw<1?ystw.toFixed(1):Math.round(ystw))+' ms');
+      set('fgc',fgcText);
+      set('pause',$('#mPause').textContent);
+      set('tps',$('#mTps').textContent);
+      set('overhead',$('#mOver').textContent);
+    }
+    if(fromUser) set('event',ev);
+  }
+  // 针对当前滑块参数生成可复制的推荐启动参数
+  const pb=document.getElementById('labParamBox');
+  if(pb){
+    const L=[];
+    L.push('# 当前沙盘：'+algo.toUpperCase()+' / -Xmx'+heap+'g / 目标'+target+'ms / 分配'+alloc+'MB/s / '+cores+'核；以下为教学起点，须压测与灰度验证');
+    if(algo==='g1'||algo==='parallel'){
+      L.push(algo==='g1'?'-XX:+UseG1GC':'-XX:+UseParallelGC');
+      L.push('-Xms'+heap+'g -Xmx'+heap+'g -XX:MaxRAMPercentage=75.0');
+      if(algo==='g1') L.push('-XX:MaxGCPauseMillis='+target);
+      if(fgcRisk!=='低'){
+        L.push('-XX:InitiatingHeapOccupancyPercent=35');
+        L.push('-XX:G1MixedGCLiveThresholdPercent=85');
+        L.push('-XX:G1MixedGCCountTarget=8');
+      }
+      if(freq>12) L.push('# GC 偏频繁：优先降分配速率/对象复用；必要时 -XX:G1MaxNewSizePercent 调大新生代');
+      if(stw>target||stw>200) L.push(algo==='g1'?'# 实际停顿达到/超过目标：放宽 MaxGCPauseMillis，或评估 -XX:+UseZGC 获得亚毫秒停顿':'# Parallel 吞吐优先、停顿随堆增大：在线低延迟建议换 G1/ZGC');
+      L.push('-XX:G1HeapRegionSize='+(heap>=16?'8m':heap>=8?'4m':'2m'));
+      L.push('-XX:ParallelGCThreads='+Math.min(cores,16)+' -XX:ConcGCThreads='+Math.max(1,Math.round(cores/4)));
+    }else if(algo==='zgc'){
+      L.push('-XX:+UseZGC -XX:+ZGenerational -Xms'+heap+'g -Xmx'+heap+'g -XX:MaxRAMPercentage=75.0');
+      L.push('-XX:SoftMaxHeapSize='+Math.round(heap*0.75)+'g');
+      L.push('-XX:ConcGCThreads='+Math.max(1,Math.round(cores/2)));
+      if(cores<8) L.push('# 核数偏少：并发开销会挤占业务，建议扩容或下调 ConcGCThreads');
+      if(freq>12) L.push('# 分配接近并发回收能力：降分配速率或上调 SoftMaxHeapSize');
+    }else{
+      L.push('-XX:+UseShenandoahGC -XX:ShenandoahGCMode=generational -Xms'+heap+'g -Xmx'+heap+'g -XX:MaxRAMPercentage=75.0');
+      L.push('-XX:ShenandoahGCHeuristics=adaptive');
+    }
+    pb.innerHTML='<div class="term"><div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="tt">当前参数推荐（可复制）</span><button class="t-copy" type="button" onclick="copyTerm(this)">复制全部</button></div><pre class="term-body">'+L.map(escapeHtml).join('\n')+'</pre></div>';
+  }
+}
+
+const SCENARIOS={withdraw:WITHDRAW,trouble:TROUBLE,tcp:TCP,jvm:JVM};
+let SC=SCENARIOS.withdraw;
+let PHASES=SC.phases, INIT=SC.init, STEPS=SC.steps;
+
+/* ============ 渲染 ============ */
+const $=s=>document.querySelector(s);
+const nodeLayer=$('#nodes'), edgeLayer=$('#edges');
+let cur=0, timer=null, edited={};
+
+// 节点 / 连线（按当前剧本重建；坐标基于 1000×620，用百分比自适应）
+let CUR_NODES=NODES, CUR_EDGES=EDGES;
+function renderTopo(){
+  while(nodeLayer.firstChild)nodeLayer.removeChild(nodeLayer.firstChild);
+  while(edgeLayer.firstChild)edgeLayer.removeChild(edgeLayer.firstChild);
+  CUR_NODES.forEach(n=>{
+    const el=document.createElement('div');
+    el.className='node'; el.id='node-'+n.id;
+    el.style.left=(n.x/1000*100)+'%';
+    el.style.top=(n.y/620*100)+'%';
+    el.style.width=(n.w/1000*100)+'%';
+    el.style.height=(n.h/620*100)+'%';
+    el.innerHTML=`<span class="ico">${n.ico}</span><span><div class="nm">${n.nm}</div><div class="sub">${n.sub}</div></span>`;
+    el.addEventListener('click',()=>openNode(n));
+    nodeLayer.appendChild(el);
+  });
+  CUR_EDGES.forEach(e=>{
+    ['req','resp'].forEach(dir=>{
+      const p=document.createElementNS('http://www.w3.org/2000/svg','path');
+      p.setAttribute('d',e.d); p.setAttribute('class','edge '+dir); p.dataset.edge=e.id; p.dataset.dir=dir;
+      edgeLayer.appendChild(p);
+    });
+  });
+}
+renderTopo();
+
+function renderPhases(){
+  const box=$('#phases'); box.innerHTML='';
+  PHASES.forEach((p,i)=>{
+    const b=document.createElement('button');
+    b.textContent=`${String(i+1).padStart(2,'0')} ${p}`;
+    b.onclick=()=>{ const idx=STEPS.findIndex(s=>s.ph===i); go(idx); };
+    box.appendChild(b);
+  });
+}
+function computeState(i){
+  let st=Object.assign({},INIT);
+  for(let k=0;k<=i;k++){
+    // reset：进入独立场景（拒绝/跨行/冲正/吞卡/对账）时，先回到基线，避免上一场景的余额、授权码、终端状态残留
+    if(STEPS[k].reset) st=Object.assign({},INIT);
+    if(STEPS[k].state) Object.assign(st,STEPS[k].state);
+  }
+  return st;
+}
+function renderState(all,changes){
+  const order=SC.stateOrder||['card','account','avail','freeze','amount','auth','stann','fee','cash','key','terminal','reconcile'];
+  const labels=SC.stateLabels||{card:'卡号',account:'账面余额',avail:'可用余额',freeze:'冻结/预授权',amount:'本笔金额',auth:'授权码',stann:'STAN',fee:'手续费',cash:'钞箱现金',key:'密钥状态',terminal:'终端状态',reconcile:'对账状态'};
+  const wide=SC.wide||['card'];
+  const box=$('#pState'); box.innerHTML='';
+  order.forEach(k=>{
+    const d=document.createElement('div');
+    d.className='state'+(changes&&k in changes?' changed':'');
+    if(wide.includes(k)) d.style.gridColumn='1 / -1';
+    d.innerHTML=`<div class="lab">${labels[k]||k}</div><div class="val" data-k="${k}">${all[k]??'—'}</div>`;
+    box.appendChild(d);
+  });
+}
+function renderCwndChart(cur){
+  const svg=$('#cwndSvg');
+  if(!svg||!SC.steps) return;
+  const steps=SC.steps,n=steps.length;
+  const W=960,H=196,L=46,R=18,T=24,B=30;
+  const plotW=W-L-R,plotH=H-T-B,yMax=22;
+  const x=i=>L+(n<=1?0:i*plotW/(n-1));
+  const y=v=>T+plotH*(1-(Number(v)||0)/yMax);
+  let h='';
+  [0,4,8,12,16,20].forEach(g=>{
+    const yy=y(g);
+    h+=`<line x1="${L}" y1="${yy}" x2="${W-R}" y2="${yy}" stroke="#e3eeea" stroke-width="1"/>`;
+    h+=`<text x="${L-8}" y="${yy+4}" text-anchor="end" font-size="11" fill="#7a8f88">${g}</text>`;
+  });
+  for(let i=0;i<n;i+=2){
+    h+=`<text x="${x(i)}" y="${H-9}" text-anchor="middle" font-size="10" fill="#93a79f">${i+1}</text>`;
+  }
+  const pts=[];
+  for(let k=0;k<=cur;k++){
+    const st=computeState(k);
+    pts.push({cwnd:Number(st.cwnd)||0,ssthresh:Number(st.ssthresh)||0});
+  }
+  let dTh=`M ${x(0)} ${y(pts[0].ssthresh)}`;
+  for(let i=1;i<pts.length;i++){
+    dTh+=` L ${x(i)} ${y(pts[i-1].ssthresh)} L ${x(i)} ${y(pts[i].ssthresh)}`;
+  }
+  h+=`<path d="${dTh}" fill="none" stroke="#d98a2b" stroke-width="2" stroke-dasharray="6 4"/>`;
+  let dCw=`M ${x(0)} ${y(pts[0].cwnd)}`;
+  for(let i=1;i<pts.length;i++) dCw+=` L ${x(i)} ${y(pts[i].cwnd)}`;
+  const area=dCw+` L ${x(pts.length-1)} ${y(0)} L ${x(0)} ${y(0)} Z`;
+  h+=`<path d="${area}" fill="rgba(13,148,136,.12)"/>`;
+  h+=`<path d="${dCw}" fill="none" stroke="#0d9488" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+  const marks=[{i:10,color:'#dc2626',label:'RTO 超时'},{i:18,color:'#d97706',label:'3×dup ACK'}];
+  marks.forEach(m=>{
+    if(m.i>cur) return;
+    const xx=x(m.i);
+    h+=`<line x1="${xx}" y1="${T}" x2="${xx}" y2="${T+plotH}" stroke="${m.color}" stroke-width="1.2" stroke-dasharray="3 3" opacity=".5"/>`;
+    h+=`<text x="${xx}" y="${T-8}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${m.color}">${m.label}</text>`;
+  });
+  pts.forEach((p,i)=>{
+    const isCur=i===pts.length-1;
+    h+=`<circle cx="${x(i)}" cy="${y(p.cwnd)}" r="${isCur?4.5:2.4}" fill="${isCur?'#0d9488':'#ffffff'}" stroke="#0d9488" stroke-width="1.5"/>`;
+  });
+  const last=pts[pts.length-1];
+  h+=`<text x="${x(cur)}" y="${y(last.cwnd)-9}" text-anchor="middle" font-size="11" font-weight="700" fill="#0f766e">${last.cwnd}</text>`;
+  svg.innerHTML=h;
+}
+function renderMsg(msg){
+  const box=$('#pMsg');
+  if(!msg){
+    const empty=SC.key==='jvm'
+      ? '本步为 JVM 内部行为或监控动作，无对外交易报文；需要命令时见本步终端、帮助或 GC 日志。'
+      : '本步为终端本地动作或系统内部处理，无对外 ISO 8583 报文。';
+    box.innerHTML=`<div class="empty">${empty}</div>`;return;
+  }
+  let rows=msg.fields.map(f=>`<tr><td class="k">${f[0]}</td><td class="v">${f[1]}</td><td class="n">${f[2]||''}</td></tr>`).join('');
+  box.innerHTML=`<div class="msg-head"><span class="mti">${msg.mti}</span><span class="msg-name">${msg.name}</span><span class="msg-dir">${msg.dir||''}</span></div>
+    <table class="fields">${rows}</table>`;
+}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function renderTerm(term){
+  const box=$('#pMsg');
+  const rows=(term.lines||[]).map(([k,x])=>{
+    const cls={c:'t-cmd',o:'t-out',ok:'t-ok',err:'t-err',cmt:'t-cmt'}[k]||'t-out';
+    const pre=k==='c'?'$ ':'';
+    return `<div class="tl ${cls}">${escapeHtml(pre+x)}</div>`;
+  }).join('');
+  box.innerHTML=`<div class="term"><div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="tt">${escapeHtml(term.title||'运维终端')}</span><button class="t-copy" type="button" onclick="copyTerm(this)">复制全部</button></div><pre class="term-body">${rows}</pre></div>`;
+}
+function copyTerm(btn){
+  const term=btn.closest('.term');
+  const text=term?term.querySelector('.term-body').innerText:'';
+  const done=()=>{const old=btn.textContent;btn.textContent='已复制 ✓';btn.classList.add('done');setTimeout(()=>{btn.textContent=old;btn.classList.remove('done');},1400);};
+  const fallback=()=>{const ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();try{document.execCommand('copy');done();}catch(e){}document.body.removeChild(ta);};
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(done).catch(fallback);}else fallback();
+}
+function go(i){
+  cur=Math.max(0,Math.min(STEPS.length-1,i));
+  const s=STEPS[cur];
+  // 节点高亮
+  CUR_NODES.forEach(n=>{
+    const el=$('#node-'+n.id);
+    el.classList.remove('active','dim','warn','bad');
+    if(s.nodes&&s.nodes.includes(n.id)){
+      el.classList.add('active');
+      if(s.tone==='bad') el.classList.add('bad');
+      else if(s.tone==='warn') el.classList.add('warn');
+      else if(SC.key!=='jvm'&&s.branch&&/拒绝|错误|失败/.test(s.t)) el.classList.add('bad');
+      else if(SC.key!=='jvm'&&s.branch&&/拒绝|失败|冲正|差错|吞卡/.test(s.t)) el.classList.add('warn');
+    }else el.classList.add('dim');
+  });
+  // 边高亮
+  document.querySelectorAll('.edge').forEach(p=>{
+    p.classList.remove('active');
+    const hit=(s.edges||[]).find(e=>e.id===p.dataset.edge&&e.dir===p.dataset.dir);
+    if(hit) p.classList.add('active');
+  });
+  // 文本
+  $('#pPhase').textContent=String(s.ph+1).padStart(2,'0');
+  $('#pPhaseName').textContent=PHASES[s.ph];
+  $('#pTitle').textContent=edited[cur+':t']||s.t;
+  $('#pDesc').textContent=edited[cur+':d']||s.d;
+  const br=$('#pBranch');
+  const brText=typeof s.branch==='string'?s.branch:(s.branch&&s.branch.text)||'';
+  const brType=typeof s.branch==='object'?(s.branch.type||''):'';
+  if(brText){br.innerHTML=`<div class="branch ${brType}">${brText}</div>`;}else br.innerHTML='';
+  if(s.term) renderTerm(s.term); else renderMsg(s.msg);
+  renderState(computeState(cur),s.state);
+  $('#counter').textContent=`${String(cur+1).padStart(2,'0')} / ${STEPS.length}`;
+  $('#scrub').max=STEPS.length-1;
+  $('#scrub').value=cur;
+  // 阶段按钮
+  [...$('#phases').children].forEach((b,i)=>b.classList.toggle('on',i===s.ph));
+  if(SC.key==='tcp') renderCwndChart(cur);
+  else if(SC.key==='jvm'){
+    renderGcChart(cur);
+    if(SC.key==='jvm') calcLab(false); // JVM 每步刷新沙盘图；是否覆盖右侧数值由 labTouched/步骤决定
+  }
+  saveProgress();
+}
+function next(){go(cur+1)} function prev(){go(cur-1)}
+function play(){
+  if(timer){pause();return;}
+  $('#playBtn').textContent='⏸ 暂停';
+  timer=setInterval(()=>{ if(cur>=STEPS.length-1){pause();return;} next(); },+$('#speed').value);
+}
+function pause(){clearInterval(timer);timer=null;$('#playBtn').textContent='▶ 播放';}
+
+/* 节点弹窗 */
+function openNode(n){
+  $('#mTitle').textContent=`${n.ico} ${n.nm}`;
+  $('#mSub').textContent=n.sub;
+  $('#mBody').innerHTML=n.info;
+  $('#modalMask').classList.add('show');
+}
+function closeModal(){$('#modalMask').classList.remove('show')}
+
+/* 编辑与持久化（按剧本隔离） */
+const STORE_KEY='atmFlowV2';
+function readStore(){try{return JSON.parse(localStorage.getItem(STORE_KEY)||'{}');}catch(e){return {};}}
+function saveProgress(){
+  try{
+    const all=readStore();
+    all[SC.key]={cur,edited};
+    all.lastScenario=SC.key;
+    localStorage.setItem(STORE_KEY,JSON.stringify(all));
+  }catch(e){}
+}
+function loadProgress(){
+  try{
+    const all=readStore();
+    const d=all[SC.key];
+    if(d){if(d.edited)edited=d.edited;if(typeof d.cur==='number')cur=d.cur;}
+  }catch(e){}
+}
+function applyScenarioTexts(){
+  $('#mainTitle').textContent=SC.title;
+  $('#mainSub').textContent=SC.subtitle;
+  $('#topoTitle').textContent=SC.topoTitle;
+  $('#msgTitle').textContent=SC.msgTitle;
+  $('#stateTitle').textContent=SC.stateTitle;
+  $('#legend').innerHTML=SC.legend;
+  const cw=$('#cwndWrap');
+  if(cw) cw.style.display=(SC.key==='tcp')?'block':'none';
+  const gc=$('#gcWrap');
+  if(gc) gc.style.display=(SC.key==='jvm')?'block':'none';
+  if(SC.key==='jvm') initLab();
+}
+function switchScenario(key){
+  if(key===SC.key)return;
+  saveProgress();
+  pause();
+  SC=SCENARIOS[key]||SCENARIOS.withdraw;
+  PHASES=SC.phases; INIT=SC.init; STEPS=SC.steps;
+  CUR_NODES=SC.nodes||NODES; CUR_EDGES=SC.edges||EDGES;
+  renderTopo();
+  cur=0; edited={};
+  loadProgress();
+  document.querySelectorAll('#scenarioSwitch button').forEach(b=>b.classList.toggle('on',b.dataset.k===key));
+  applyScenarioTexts();
+  renderPhases();
+  go(cur);
+  saveProgress();
+}
+$('#scenarioSwitch').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-k]');
+  if(b)switchScenario(b.dataset.k);
+});
+$('#editBtn').onclick=()=>{
+  const t=$('#pTitle'),d=$('#pDesc');
+  const on=t.getAttribute('contenteditable')==='true';
+  t.contentEditable=d.contentEditable=!on;
+  if(!on){t.focus();}
+};
+['pTitle','pDesc'].forEach(id=>{
+  $('#'+id).addEventListener('blur',e=>{
+    const key=cur+':'+(id==='pTitle'?'t':'d');
+    edited[key]=e.target.textContent.trim(); saveProgress();
+  });
+});
+$('#saveBtn').onclick=()=>downloadHTML();
+function downloadHTML(){
+  const clone=document.documentElement.cloneNode(true);
+  clone.querySelectorAll('.node').forEach(n=>n.classList.remove('active','dim','warn','bad'));
+  clone.querySelectorAll('.edge').forEach(p=>p.classList.remove('active'));
+  const html='<!doctype html>\n'+clone.outerHTML;
+  const blob=new Blob([html],{type:'text/html;charset=utf-8'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download=SC.downloadName||'银行ATM全链路动画.html';
+  a.click(); URL.revokeObjectURL(a.href);
+}
+
+/* 帮助 */
+$('#helpBtn').onclick=()=>{
+  $('#mTitle').textContent='使用说明与教学提示';
+  if(SC.key==='trouble'){
+    $('#mSub').textContent='ATM 网络排障定位 · 命令速查';
+    $('#mBody').innerHTML=`
+    <ul>
+     <li><b>分层排查顺序</b>：物理链路 → 本机地址/进程 → 网关/ARP → DNS → 路由 → TCP 端口 → 防火墙/NAT → 抓包/TLS → 修复验证。</li>
+     <li><b>连通性</b>：<code>ping</code>、<code>arping</code>、<code>ip neigh</code>；<b>DNS</b>：<code>nslookup</code>、<code>dig +short</code>、<code>host</code>。</li>
+     <li><b>路径</b>：<code>ip route get</code>、<code>traceroute -T -p 8443</code>、<code>mtr -T -P 8443</code>。</li>
+     <li><b>端口/服务</b>：<code>nc -vz -w3</code>、<code>ss -lntp</code>、<code>systemctl status</code>、<code>journalctl</code>。</li>
+     <li><b>防火墙</b>：<code>firewall-cmd --state/--list-all/--list-rich-rules</code>、<code>iptables -L -n -v</code>、<code>iptables -S</code>、<code>nft list ruleset</code>、<code>iptables -t nat -L</code>。</li>
+     <li><b>抓包/应用</b>：<code>tcpdump -i any -nn -e host ... and tcp port 8443</code>、<code>openssl s_client</code>、<code>curl -v</code>。</li>
+     <li><b>结果判读</b>：timeout 多为 DROP/路由不可达；refused 多为未监听或 REJECT；succeeded 表示三次握手成功。</li>
+    </ul>
+    <p class="note">安全提示：本页所有 IP、域名、规则、终端号均为虚构教学示例，不代表任何真实银行（含东亚银行）的网络或配置。生产环境的抓包、防火墙放行、路由变更必须经授权、变更窗口、双人复核、配置备份与可回滚；禁止在未授权情况下访问或修改生产网络。</p>`;
+  }else if(SC.key==='tcp'){
+    $('#mSub').textContent='TCP 拥塞控制 · 概念与曲线读法';
+    $('#mBody').innerHTML=`
+    <ul>
+     <li><b>三个窗口</b>：<code>cwnd</code> 拥塞窗口（网络允许的在途量）、<code>rwnd</code> 接收窗口（对端缓冲区）、<code>swnd=min(cwnd,rwnd)</code> 实际发送窗口。</li>
+     <li><b>慢启动</b>：连接初期 cwnd 从 1 开始，每收到 ACK 约 +1 MSS，一个 RTT 内近似翻倍；达到 <code>ssthresh</code> 后转入拥塞避免。</li>
+     <li><b>拥塞避免</b>：每个 RTT 约 +1 MSS，线性增长，避免激进注入流量。</li>
+     <li><b>RTO 超时</b>：长时间无确认，判定为严重拥塞：<code>ssthresh=cwnd/2</code>、<code>cwnd=1</code>，并对 RTO 指数退避。</li>
+     <li><b>快重传/快恢复</b>：收到 3 个重复 ACK 说明是局部丢包，立即重传；<code>ssthresh=cwnd/2</code>，<code>cwnd=ssthresh+3</code>，随后线性恢复。</li>
+     <li><b>曲线</b>：青色实线为 cwnd，橙色虚线为 ssthresh；红色竖线为 RTO 超时，琥珀色竖线为 3 个重复 ACK。</li>
+     <li><b>现代算法</b>：Cubic 按时间函数增长，BBR 基于带宽与 RTT 探测；真实实现还涉及 SACK、窗口缩放、时间戳与 QoS。</li>
+    </ul>
+    <p class="note">说明：本页为经典 Reno 的简化教学模型，数值（MSS=1460、cwnd/ssthresh、RTT）均为示意，不代表任何真实网络或银行系统；生产调优请以抓包、监控与授权变更为准。</p>`;
+  }else if(SC.key==='jvm'){
+    $('#mSub').textContent='JVM GC · 命令、瓶颈与参数速查';
+    $('#mBody').innerHTML=`
+    <ul>
+     <li><b>进程/参数</b>：<code>jps -l</code>、<code>jcmd &lt;pid&gt; VM.flags</code>、<code>jcmd &lt;pid&gt; GC.heap_info</code>。</li>
+     <li><b>GC 统计</b>：<code>jstat -gcutil &lt;pid&gt; 1000</code>、<code>jstat -gccause &lt;pid&gt; 1000</code>；关注 YGC/YGCT、FGC/FGCT、O/M 与 LGCC/GCC。</li>
+     <li><b>堆与线程</b>：<code>jcmd &lt;pid&gt; GC.class_histogram</code>、<code>jcmd &lt;pid&gt; GC.heap_dump /data/dump.hprof</code>、<code>jstack -l &lt;pid&gt;</code>。</li>
+     <li><b>日志/JFR</b>：<code>-Xlog:gc*:file=...:time,uptime,level,tags:filecount=10,filesize=100M</code>；<code>jcmd &lt;pid&gt; JFR.start name=prof duration=10m filename=/data/jfr.jfr</code>。</li>
+     <li><b>G1 关键参数</b>：<code>-XX:MaxGCPauseMillis</code>、<code>-XX:InitiatingHeapOccupancyPercent</code>、<code>-XX:G1HeapRegionSize</code>、<code>-XX:ConcGCThreads</code>、<code>-XX:ParallelGCThreads</code>、<code>-XX:MaxTenuringThreshold</code>。</li>
+     <li><b>内存边界</b>：<code>-Xms/-Xmx</code> 建议相等；容器用 <code>-XX:MaxRAMPercentage</code>，并预留元空间、直接内存、JIT 代码缓存与线程栈。</li>
+     <li><b>版本事实</b>：JDK 25 LTS 中 G1 仍是服务器默认收集器；ZGC 自 JDK 23 起默认分代、JDK 24 移除非分代模式；分代 Shenandoah 在 JDK 25（JEP 521）转为产品特性但默认仍为单代，且 Oracle 构建不含；CMS 已在 JDK 14 移除。</li>
+     <li><b>判读顺序</b>：先看 GC 原因与频率/停顿，再看分配速率、存活集增长、堆外内存与容器 OOMKilled，最后才调参数；一次只改一个变量并保留回滚。</li>
+    </ul>
+    <p class="note">说明：沙盘数值为教学估算（可回收量、GC 间隔、停顿与开销均为经验模型），不代表真实 JVM 表现。生产环境的堆转储、参数变更与重启须经授权、变更窗口、灰度与回滚预案；禁止在交易高峰直接 dump 或频繁触发 Full GC。</p>`;
+  }else{
+    $('#mSub').textContent='ATM 取款全链路 · 交互操作';
+    $('#mBody').innerHTML=`
+    <ul>
+     <li><b>步进</b>：← / → 或底部按钮；空格播放/暂停；R 重播当前步。</li>
+     <li><b>阶段跳转</b>：顶部阶段条，或按 G 打开目录。</li>
+     <li><b>设备详情</b>：点击拓扑中的任意设备，查看职责、协议与安全要点。</li>
+     <li><b>编辑</b>：点“编辑标题/说明”后可直接改文字，自动保存在本浏览器；Ctrl/⌘+S 下载完整 HTML。</li>
+     <li><b>报文</b>：右侧展示 ISO 8583 MTI、关键字段与状态变化；0200 为请求、0210 为应答、0420/0430 为冲正。</li>
+     <li><b>切换剧本</b>：顶部可在“取款全链路 / 网络排障定位 / TCP 拥塞控制 / JVM 垃圾回收”之间切换，进度分别保存。</li>
+    </ul>
+    <p class="note">说明：本动画为教学示意。不同银行在“授权即扣款/预授权+完成”、完成确认报文、冲正时限、手续费与清算周期上实现不同；示例卡号、金额、授权码、流水均为虚构，不对应任何真实账户或交易。</p>`;
+  }
+  $('#modalMask').classList.add('show');
+};
+$('#modalClose').onclick=closeModal;
+$('#modalMask').addEventListener('click',e=>{if(e.target.id==='modalMask')closeModal();});
+
+/* 控制 */
+$('#prevBtn').onclick=prev; $('#nextBtn').onclick=next; $('#playBtn').onclick=play;
+$('#resetBtn').onclick=()=>{pause();go(0);};
+$('#scrub').addEventListener('input',e=>{pause();go(+e.target.value);});
+$('#speed').onchange=()=>{if(timer){pause();play();}};
+document.addEventListener('keydown',e=>{
+  if(e.target.isContentEditable)return;
+  if(e.key==='ArrowRight'){e.preventDefault();next();}
+  else if(e.key==='ArrowLeft'){e.preventDefault();prev();}
+  else if(e.key===' '){e.preventDefault();play();}
+  else if(e.key.toLowerCase()==='r'){go(cur);}
+  else if(e.key.toLowerCase()==='g'){const ph=STEPS[cur].ph;const idx=STEPS.findIndex(s=>s.ph===ph);go(idx);}
+  else if(e.key.toLowerCase()==='f'){document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();}
+  else if(e.key.toLowerCase()==='n'){$('#helpBtn').click();}
+  else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();downloadHTML();}
+  else if(e.key==='Escape'){closeModal();}
+});
+
+/* 初始化：恢复上次剧本与进度 */
+(function init(){
+  const all=readStore();
+  if(all.lastScenario&&SCENARIOS[all.lastScenario]){
+    SC=SCENARIOS[all.lastScenario];
+    PHASES=SC.phases; INIT=SC.init; STEPS=SC.steps;
+  }
+  CUR_NODES=SC.nodes||NODES; CUR_EDGES=SC.edges||EDGES;
+  renderTopo();
+  document.querySelectorAll('#scenarioSwitch button').forEach(b=>b.classList.toggle('on',b.dataset.k===SC.key));
+  applyScenarioTexts();
+  loadProgress();
+  renderPhases();
+  go(cur);
+})();
+</script>
+</body>
+</html>
